@@ -1255,7 +1255,7 @@
   }
 
   // =========================================================================
-  // 2D SPECKLE-TRACKING LONGITUDINAL STRAIN ENGINE
+  // PHYSIOLOGIC BIOMECHANICAL 2D SPECKLE-TRACKING ENGINE
   // =========================================================================
 
   function resampleOpenCurve(points, n = 37) {
@@ -1348,6 +1348,7 @@
     }
   }
 
+  // Multi-Cue Confidence ZNCC (evaluates peak strength, peak sharpness vs sidelobes, and myocardial tissue contrast)
   function znccMatch2D(grayPrev, grayNext, cols, rows, cx0, cy0, halfWin, searchRad, stride, initDx = 0, initDy = 0) {
     const baseNextX = Math.round(cx0 + initDx);
     const baseNextY = Math.round(cy0 + initDy);
@@ -1373,7 +1374,9 @@
         varT += d * d;
       }
     }
-    if (varT < 1e-3) return { dx: initDx, dy: initDy, conf: 0 };
+    const stdT = Math.sqrt(varT / Math.max(1, count));
+    // Reject pure black blood-pool / dropout regions (stdT < 4) or flat saturated pericardium
+    if (varT < 1e-2 || stdT < 4.0) return { dx: initDx, dy: initDy, conf: 0.02 };
 
     const gridSize = 2 * searchRad + 1;
     const scores = new Float32Array(gridSize * gridSize);
@@ -1416,6 +1419,28 @@
       }
     }
 
+    // Peak sharpness / sidelobe uniqueness check: find highest score outside a 2px radius of the peak
+    let secondPeak = -2;
+    for (let iy = 0; iy < gridSize; iy++) {
+      for (let ix = 0; ix < gridSize; ix++) {
+        if (Math.hypot(ix - bestIdxX, iy - bestIdxY) > 2.2) {
+          if (scores[iy * gridSize + ix] > secondPeak) {
+            secondPeak = scores[iy * gridSize + ix];
+          }
+        }
+      }
+    }
+    const peakProminence = secondPeak > -1.5 ? Math.max(0, bestScore - secondPeak) : 0.25;
+    const sharpnessFactor = Math.min(1.0, 0.35 + peakProminence * 3.5);
+
+    // Tissue echogenicity weight (penalize ultra-dark cavity < 18 or ultra-bright pericardium > 235)
+    let echoWeight = 1.0;
+    if (meanT < 18) echoWeight = Math.max(0.1, meanT / 18);
+    else if (meanT > 235) echoWeight = Math.max(0.2, (255 - meanT) / 20);
+
+    const rawCorrWeight = Math.max(0, (bestScore - 0.35) / 0.65);
+    const compositeConf = Math.max(0.02, Math.min(1.0, rawCorrWeight * sharpnessFactor * echoWeight));
+
     let subX = 0, subY = 0;
     if (bestIdxX > 0 && bestIdxX < gridSize - 1) {
       const sL = scores[bestIdxY * gridSize + (bestIdxX - 1)];
@@ -1435,21 +1460,160 @@
     return {
       dx: (baseNextX - cx0) + (bestIdxX - searchRad) + subX,
       dy: (baseNextY - cy0) + (bestIdxY - searchRad) + subY,
-      conf: Math.max(0, bestScore)
+      conf: compositeConf
     };
   }
 
-  function trackMaterialFrameImg(grayPrev, grayNext, cols, rows, curveImg, thickImgPx) {
+  // Endocardial Blood-Tissue Interface Edge Gradient Snapper (keeps inner border glued to endocardium)
+  function refineEndocardialEdge(grayImg, cols, rows, pt, normal, maxShiftPx = 2.5) {
+    let bestShift = 0;
+    let maxGrad = -Infinity;
+    for (let s = -maxShiftPx; s <= maxShiftPx; s += 0.5) {
+      const inX = Math.round(pt.x + normal.nx * (s - 1.5));
+      const inY = Math.round(pt.y + normal.ny * (s - 1.5));
+      const outX = Math.round(pt.x + normal.nx * (s + 1.5));
+      const outY = Math.round(pt.y + normal.ny * (s + 1.5));
+      if (inX < 1 || inX >= cols - 1 || inY < 1 || inY >= rows - 1 ||
+          outX < 1 || outX >= cols - 1 || outY < 1 || outY >= rows - 1) continue;
+      const lumIn = grayImg[inY * cols + inX];
+      const lumOut = grayImg[outY * cols + outX];
+      const grad = lumOut - lumIn; // Positive transition from dark blood cavity to brighter myocardium
+      if (grad > maxGrad && lumIn < 90 && lumOut > 25) {
+        maxGrad = grad;
+        bestShift = s;
+      }
+    }
+    const edgeConf = maxGrad > 12 ? Math.min(0.45, maxGrad / 80) : 0;
+    return {
+      dx: normal.nx * bestShift * edgeConf,
+      dy: normal.ny * bestShift * edgeConf
+    };
+  }
+
+  // Confidence-Modulated Elastic Spline Solver (preserves true pathology where conf is high, smoothly bridges dropout where conf is low)
+  function solveConfidenceElasticCurve(rawPts, predPts, confs, iterations = 14) {
+    const n = rawPts.length;
+    let cur = rawPts.map(p => ({ ...p }));
+
+    // Compute reference arc-length spacing to prevent non-physiologic bunching
+    const refSegLens = [];
+    for (let i = 0; i < n - 1; i++) {
+      refSegLens.push(Math.hypot(predPts[i + 1].x - predPts[i].x, predPts[i + 1].y - predPts[i].y) || 1);
+    }
+
+    for (let iter = 0; iter < iterations; iter++) {
+      const next = cur.map(p => ({ ...p }));
+      for (let i = 0; i < n; i++) {
+        const wData = Math.max(0.05, Math.min(0.95, confs[i]));
+        // Adaptive stiffness: loose when speckle confidence is strong (preserves akinesis/dyskinesis), stiff in dropout
+        const stiffSmooth = 0.65 * (1.0 - 0.72 * wData);
+        const stiffSpring = 0.28 * (1.0 - 0.60 * wData);
+
+        let fx = wData * (rawPts[i].x - cur[i].x) + (1 - wData) * 0.35 * (predPts[i].x - cur[i].x);
+        let fy = wData * (rawPts[i].y - cur[i].y) + (1 - wData) * 0.35 * (predPts[i].y - cur[i].y);
+
+        if (i > 0 && i < n - 1) {
+          // Laplacian curvature smoothness
+          const lapX = 0.5 * (cur[i - 1].x + cur[i + 1].x) - cur[i].x;
+          const lapY = 0.5 * (cur[i - 1].y + cur[i + 1].y) - cur[i].y;
+          fx += stiffSmooth * lapX;
+          fy += stiffSmooth * lapY;
+
+          // Longitudinal spring tension (prevents nodes from bunching or ripping apart)
+          const dPrevX = cur[i - 1].x - cur[i].x;
+          const dPrevY = cur[i - 1].y - cur[i].y;
+          const lenPrev = Math.hypot(dPrevX, dPrevY) || 1;
+          const stretchPrev = (lenPrev - refSegLens[i - 1]) / lenPrev;
+
+          const dNextX = cur[i + 1].x - cur[i].x;
+          const dNextY = cur[i + 1].y - cur[i].y;
+          const lenNext = Math.hypot(dNextX, dNextY) || 1;
+          const stretchNext = (lenNext - refSegLens[i]) / lenNext;
+
+          fx += stiffSpring * (dPrevX * stretchPrev + dNextX * stretchNext);
+          fy += stiffSpring * (dPrevY * stretchPrev + dNextY * stretchNext);
+        }
+
+        next[i].x += 0.45 * fx;
+        next[i].y += 0.45 * fy;
+      }
+      cur = next;
+    }
+    return regularizeNormalsOnly(cur, 1);
+  }
+
+  // Dual-Layer Myocardial Tracking with Velocity Prediction & Narrow Corridor
+  function trackMaterialFrameImg(grayPrev, grayNext, cols, rows, curveImg, prevVelImg, priorStepImg, pxPerMm) {
     const normals = getOutwardNormals(curveImg);
-    const halfWin = Math.max(12, Math.round(thickImgPx * 1.8));
-    const raw = curveImg.map((p, k) => {
-      const cx0 = Math.round(p.x + normals[k].nx * (thickImgPx * 0.6));
-      const cy0 = Math.round(p.y + normals[k].ny * (thickImgPx * 0.6));
-      const coarse = znccMatch2D(grayPrev, grayNext, cols, rows, cx0, cy0, halfWin, 10, 2, 0, 0);
-      const fine = znccMatch2D(grayPrev, grayNext, cols, rows, cx0, cy0, halfWin, 3, 1, coarse.dx, coarse.dy);
-      return { x: p.x + fine.dx, y: p.y + fine.dy };
-    });
-    return regularizeNormalsOnly(raw, 2);
+    // Dual myocardial sampling depths independent of visual band width: subendocardial (~1.5 mm) & mid-myocardial (~3.2 mm)
+    const offsetSubEndo = Math.max(2.0, 1.5 * pxPerMm);
+    const offsetMidMyo = Math.max(4.5, 3.2 * pxPerMm);
+    const halfWin = Math.max(10, Math.round(3.0 * pxPerMm));
+
+    const rawPts = [];
+    const confs = [];
+    const predPts = [];
+
+    for (let k = 0; k < curveImg.length; k++) {
+      const p = curveImg[k];
+      const nrm = normals[k];
+
+      // Kinematic velocity prediction blended with smooth trajectory prior
+      const predDx = 0.65 * prevVelImg[k].dx + 0.35 * priorStepImg[k].dx;
+      const predDy = 0.65 * prevVelImg[k].dy + 0.35 * priorStepImg[k].dy;
+      predPts.push({ x: p.x + predDx, y: p.y + predDy });
+
+      // Layer 1: Subendocardial speckles
+      const c1x = Math.round(p.x + nrm.nx * offsetSubEndo);
+      const c1y = Math.round(p.y + nrm.ny * offsetSubEndo);
+      const coarse1 = znccMatch2D(grayPrev, grayNext, cols, rows, c1x, c1y, halfWin, 4, 2, predDx, predDy);
+      const fine1 = znccMatch2D(grayPrev, grayNext, cols, rows, c1x, c1y, halfWin, 2, 1, coarse1.dx, coarse1.dy);
+
+      // Layer 2: Mid-myocardial speckles
+      const c2x = Math.round(p.x + nrm.nx * offsetMidMyo);
+      const c2y = Math.round(p.y + nrm.ny * offsetMidMyo);
+      const coarse2 = znccMatch2D(grayPrev, grayNext, cols, rows, c2x, c2y, halfWin, 4, 2, predDx, predDy);
+      const fine2 = znccMatch2D(grayPrev, grayNext, cols, rows, c2x, c2y, halfWin, 2, 1, coarse2.dx, coarse2.dy);
+
+      const wSum = fine1.conf + fine2.conf;
+      let matchDx = predDx;
+      let matchDy = predDy;
+      let combinedConf = 0.05;
+
+      if (wSum > 0.08) {
+        matchDx = (fine1.dx * fine1.conf + fine2.dx * fine2.conf) / wSum;
+        matchDy = (fine1.dy * fine1.conf + fine2.dy * fine2.conf) / wSum;
+        combinedConf = Math.max(fine1.conf, fine2.conf) * 0.7 + (wSum / 2) * 0.3;
+      }
+
+      // Clamp maximum single-frame jump relative to predicted trajectory (prevents non-physiologic spikes)
+      const residualX = matchDx - predDx;
+      const residualY = matchDy - predDy;
+      const resMag = Math.hypot(residualX, residualY);
+      const maxJump = Math.max(3.5, 2.2 * pxPerMm);
+      if (resMag > maxJump) {
+        matchDx = predDx + (residualX / resMag) * maxJump;
+        matchDy = predDy + (residualY / resMag) * maxJump;
+        combinedConf *= 0.4;
+      }
+
+      const candPt = { x: p.x + matchDx, y: p.y + matchDy };
+      const edgeSnap = refineEndocardialEdge(grayNext, cols, rows, candPt, nrm, Math.max(2.0, 1.2 * pxPerMm));
+
+      rawPts.push({
+        x: candPt.x + edgeSnap.dx,
+        y: candPt.y + edgeSnap.dy
+      });
+      confs.push(combinedConf);
+    }
+
+    const solvedCurve = solveConfidenceElasticCurve(rawPts, predPts, confs, 14);
+    const nextVel = solvedCurve.map((sp, k) => ({
+      dx: sp.x - curveImg[k].x,
+      dy: sp.y - curveImg[k].y
+    }));
+
+    return { curve: solvedCurve, vel: nextVel };
   }
 
   function updateStrainLabels(viewKey) {
@@ -1566,7 +1730,7 @@
     v.thickMm = thickMm;
 
     const thickScreenPx = scale ? ((thickMm / 10) / scale) : 10;
-    const thickImgPx = thickScreenPx * imgPxPerCssPxY;
+    const pxPerMm = scale ? ((0.1 / scale) * imgPxPerCssPxY) : (3.3 * imgPxPerCssPxY);
 
     const edF = v.edFrame != null ? v.edFrame : 0;
     const esF = v.esFrame != null ? v.esFrame : Math.min(imgIds.length - 1, edF + 15);
@@ -1575,7 +1739,7 @@
       return;
     }
 
-    st(`⏳ Running 2D Speckle Tracking (${thickMm} mm band) on <strong>${v.title}</strong> across Frames ${edF + 1} → ${esF + 1}...`);
+    st(`⏳ Running Physiologic 2D Speckle Tracking on <strong>${v.title}</strong> across Frames ${edF + 1} → ${esF + 1}...`);
 
     const step = esF > edF ? 1 : -1;
     const frameList = [];
@@ -1601,40 +1765,64 @@
     const edCurveImg = v.edPtsScreen.map(p => screenToImg(p.x, p.y));
     const esCurveImg = v.esPtsScreen.map(p => screenToImg(p.x, p.y));
 
+    // Smooth trajectory prior per node from ED -> ES
+    const fwdPriorStep = edCurveImg.map((ep, k) => ({
+      dx: (esCurveImg[k].x - ep.x) / Math.max(1, N - 1),
+      dy: (esCurveImg[k].y - ep.y) / Math.max(1, N - 1)
+    }));
+
     const fwd = [edCurveImg.map(p => ({ ...p }))];
+    let curVelFwd = fwdPriorStep.map(v0 => ({ ...v0 }));
     for (let i = 0; i < N - 1; i++) {
-      fwd.push(trackMaterialFrameImg(grays[i], grays[i + 1], cols, rows, fwd[i], thickImgPx));
+      const res = trackMaterialFrameImg(grays[i], grays[i + 1], cols, rows, fwd[i], curVelFwd, fwdPriorStep, pxPerMm);
+      fwd.push(res.curve);
+      curVelFwd = res.vel;
     }
 
+    // Dual-anchored closure at ES (respects user-traced ES endocardium)
     const alignedEs = fwd[N - 1].map((fp, k) => {
       if (k === 0) return { ...esCurveImg[0] };
       if (k === 36) return { ...esCurveImg[36] };
       const proj = projectOntoPolyline(fp, esCurveImg);
       return {
-        x: 0.75 * proj.x + 0.25 * esCurveImg[k].x,
-        y: 0.75 * proj.y + 0.25 * esCurveImg[k].y
+        x: 0.45 * proj.x + 0.55 * esCurveImg[k].x,
+        y: 0.45 * proj.y + 0.55 * esCurveImg[k].y
       };
     });
 
+    const bwdPriorStep = alignedEs.map((sp, k) => ({
+      dx: (edCurveImg[k].x - sp.x) / Math.max(1, N - 1),
+      dy: (edCurveImg[k].y - sp.y) / Math.max(1, N - 1)
+    }));
+
     const bwd = new Array(N);
     bwd[N - 1] = alignedEs;
+    let curVelBwd = bwdPriorStep.map(v0 => ({ ...v0 }));
     for (let i = N - 1; i > 0; i--) {
-      bwd[i - 1] = trackMaterialFrameImg(grays[i], grays[i - 1], cols, rows, bwd[i], thickImgPx);
+      const res = trackMaterialFrameImg(grays[i], grays[i - 1], cols, rows, bwd[i], curVelBwd, bwdPriorStep, pxPerMm);
+      bwd[i - 1] = res.curve;
+      curVelBwd = res.vel;
     }
 
+    // Cosine-eased bidirectional fusion for smooth physiologic timing without endpoint whip
     const trackedImg = [];
     for (let i = 0; i < N; i++) {
-      const alpha = i / (N - 1);
+      const t = i / Math.max(1, N - 1);
+      const alpha = 0.5 * (1 - Math.cos(Math.PI * t));
       trackedImg.push(fwd[i].map((fp, k) => ({
         x: (1 - alpha) * fp.x + alpha * bwd[i][k].x,
         y: (1 - alpha) * fp.y + alpha * bwd[i][k].y
       })));
     }
-    for (let i = 1; i < N - 1; i++) {
-      trackedImg[i] = trackedImg[i].map((p, k) => ({
-        x: 0.25 * trackedImg[i - 1][k].x + 0.5 * p.x + 0.25 * trackedImg[i + 1][k].x,
-        y: 0.25 * trackedImg[i - 1][k].y + 0.5 * p.y + 0.25 * trackedImg[i + 1][k].y
-      }));
+
+    // Two-pass zero-phase temporal smoothing across frames (preserves peak systolic excursion)
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 1; i < N - 1; i++) {
+        trackedImg[i] = trackedImg[i].map((p, k) => ({
+          x: 0.25 * trackedImg[i - 1][k].x + 0.5 * p.x + 0.25 * trackedImg[i + 1][k].x,
+          y: 0.25 * trackedImg[i - 1][k].y + 0.5 * p.y + 0.25 * trackedImg[i + 1][k].y
+        }));
+      }
     }
 
     v.trackedFramesScreen = trackedImg.map(curve => curve.map(p => imgToScreen(p.x, p.y)));
@@ -1721,52 +1909,35 @@
   function computeGlobalStrainSummary() {
     const trackedViews = Object.values(strainStore).filter(v => v.glsPeak !== null && Array.isArray(v.segPeakStrains));
     if (trackedViews.length === 0) {
-      return { avgGls: null, apicalSparingRatio: null, htmlLine: '' };
+      return { avgGls: null, htmlLine: '' };
     }
 
     const avgGls = trackedViews.reduce((acc, v) => acc + v.glsPeak, 0) / trackedViews.length;
 
-    const basalVals = [], midVals = [], apicalVals = [];
-    trackedViews.forEach(v => {
-      basalVals.push(Math.abs(v.segPeakStrains[0]), Math.abs(v.segPeakStrains[5]));
-      midVals.push(Math.abs(v.segPeakStrains[1]), Math.abs(v.segPeakStrains[4]));
-      apicalVals.push(Math.abs(v.segPeakStrains[2]), Math.abs(v.segPeakStrains[3]));
-    });
-
-    const meanBasal = basalVals.reduce((a, b) => a + b, 0) / basalVals.length;
-    const meanMid = midVals.reduce((a, b) => a + b, 0) / midVals.length;
-    const meanApical = apicalVals.reduce((a, b) => a + b, 0) / apicalVals.length;
-    const denom = meanBasal + meanMid;
-    const apicalSparingRatio = denom > 0.5 ? (meanApical / denom) : 0;
-
-    const sparingFlag = apicalSparingRatio >= 1.0
-      ? ` <span style="color:#fbbf24;">⚠️ Apical Sparing Ratio: ${apicalSparingRatio.toFixed(2)} (≥1.0)</span>`
-      : ` | Apical Sparing Ratio: ${apicalSparingRatio.toFixed(2)}`;
-
     return {
       avgGls,
-      apicalSparingRatio,
-      meanBasal,
-      meanMid,
-      meanApical,
-      htmlLine: `<br>🎯 <strong>Combined GLS (${trackedViews.length}-View): ${avgGls.toFixed(1)}%</strong>${sparingFlag}`
+      htmlLine: `<br>🎯 <strong>Global Longitudinal Strain (GLS): ${avgGls.toFixed(1)}%</strong>`
     };
   }
 
+  // Standard 2D STE Clinical Bullseye Color Scale:
+  // Deep Red = High negative shortening (<= -18%), Pink/Light Red = Reduced (-12% to -16%),
+  // Pale/Light Blue = Akinetic (~0% to -6%), Deep Blue = Dyskinetic positive lengthening (> 0%)
   function getStrainColor(val) {
     if (val === null || val === undefined || isNaN(val)) return '#1e293b';
     if (val <= -20) return '#991b1b';
-    if (val <= -16) return '#dc2626';
-    if (val <= -12) return '#f87171';
-    if (val <= -8)  return '#fca5a5';
-    if (val <= -4)  return '#e2e8f0';
-    if (val <= 0)   return '#7dd3fc';
+    if (val <= -17) return '#dc2626';
+    if (val <= -14) return '#ef4444';
+    if (val <= -11) return '#f87171';
+    if (val <= -7)  return '#fca5a5';
+    if (val <= -3)  return '#bae6fd';
+    if (val <= 0)   return '#38bdf8';
     return '#1d4ed8';
   }
 
   function getStrainTextColor(val) {
     if (val === null || val === undefined || isNaN(val)) return '#94a3b8';
-    if (val <= -14 || val > 0) return '#ffffff';
+    if (val <= -13 || val > 0) return '#ffffff';
     return '#0f172a';
   }
 
@@ -1796,14 +1967,11 @@
     ];
 
     const glsText = summary.avgGls !== null ? `${summary.avgGls.toFixed(1)}%` : 'Not Tracked Yet';
-    const perViewGlsHtml = Object.values(strainStore)
+    const perViewGlsHtml = ['4c', '3c', '2c']
+      .map(vk => strainStore[vk])
       .filter(v => v.glsPeak !== null)
       .map(v => `${v.title}: <b>${v.glsPeak.toFixed(1)}%</b>`)
       .join(' | ');
-
-    const sparingText = summary.apicalSparingRatio !== null
-      ? `${summary.apicalSparingRatio.toFixed(2)} ${summary.apicalSparingRatio >= 1.0 ? '(⚠️ Apical Sparing Pattern)' : '(Normal Gradient)'}`
-      : '---';
 
     let efHtmlLines = [];
     if (ef.efBiDisk !== null) {
@@ -1827,24 +1995,20 @@
         <div>
           <span style="color:#94a3b8;">Global Longitudinal Strain (GLS):</span><br>
           <strong style="font-size:16px;color:#4ade80;">${glsText}</strong>
-          ${perViewGlsHtml ? `<div style="font-size:10px;color:#cbd5e1;margin-top:2px;">${perViewGlsHtml}</div>` : ''}
+          ${perViewGlsHtml ? `<div style="font-size:11px;color:#e2e8f0;margin-top:3px;">${perViewGlsHtml}</div>` : ''}
         </div>
         <div>
           <span style="color:#94a3b8;">Simpson's Method of Disks EF:</span><br>
           ${efDisplayHtml}
-        </div>
-        <div style="grid-column:span 2;border-top:1px solid #334155;padding-top:6px;">
-          <span style="color:#94a3b8;">Relative Apical Sparing Ratio [Apical / (Basal + Mid)]:</span>
-          <strong style="color:${summary.apicalSparingRatio >= 1.0 ? '#fbbf24' : '#e2e8f0'};">${sparingText}</strong>
         </div>
       </div>
 
       <div style="display:flex;flex-direction:column;align-items:center;margin-bottom:10px;">
         <canvas id="bullseyeCanvas" width="380" height="360" style="max-width:100%;"></canvas>
         <div style="display:flex;align-items:center;gap:6px;font-size:10px;color:#cbd5e1;margin-top:4px;">
-          <span>-22% (Normal)</span>
-          <div style="width:160px;height:10px;border-radius:3px;background:linear-gradient(90deg, #991b1b 0%, #dc2626 30%, #f87171 55%, #e2e8f0 75%, #7dd3fc 90%, #1d4ed8 100%);border:1px solid #475569;"></div>
-          <span>+5% (Dyskinetic)</span>
+          <span>-22% (High Strain)</span>
+          <div style="width:160px;height:10px;border-radius:3px;background:linear-gradient(90deg, #991b1b 0%, #dc2626 28%, #f87171 52%, #fca5a5 68%, #bae6fd 82%, #38bdf8 92%, #1d4ed8 100%);border:1px solid #475569;"></div>
+          <span>+5% (Low / Dyskinetic)</span>
         </div>
       </div>
 
@@ -1977,10 +2141,15 @@
     document.getElementById('copyStrainBtn').onclick = async () => {
       const lines = [
         'LV Longitudinal Strain & Simpson EF Summary',
-        '===========================================',
-        `Combined GLS: ${glsText}`,
-        `Apical Sparing Ratio: ${sparingText}`
+        '==========================================='
       ];
+      ['4c', '3c', '2c'].forEach(vk => {
+        const v = strainStore[vk];
+        if (v.glsPeak !== null) {
+          lines.push(`${v.title} GLS: ${v.glsPeak.toFixed(1)}%`);
+        }
+      });
+      lines.push(`Global Longitudinal Strain (GLS): ${glsText}`);
       if (ef.efBiDisk !== null) {
         lines.push(`Biplane Simpson EF: ${ef.efBiDisk.toFixed(1)}% (EDV ${ef.edvBiDisk.toFixed(1)} mL | ESV ${ef.esvBiDisk.toFixed(1)} mL)`);
       }
@@ -1991,9 +2160,10 @@
         lines.push(`2C Simpson EF: ${ef.ef2Disk.toFixed(1)}% (EDV ${volStore.edv2.volDisk.toFixed(1)} mL | ESV ${volStore.esv2.volDisk.toFixed(1)} mL)`);
       }
       lines.push('');
-      Object.values(strainStore).forEach(v => {
+      ['4c', '3c', '2c'].forEach(vk => {
+        const v = strainStore[vk];
         if (v.glsPeak !== null) {
-          lines.push(`${v.title} GLS: ${v.glsPeak.toFixed(1)}%`);
+          lines.push(`${v.title} Segments:`);
           v.segNames.forEach((nm, i) => lines.push(`  - ${nm}: ${v.segPeakStrains[i].toFixed(1)}%`));
         }
       });
@@ -2546,8 +2716,9 @@
 
     const stSummary = computeGlobalStrainSummary();
     if (stSummary.avgGls !== null) {
-      lines.push(`LV Longitudinal Strain (2D STE): Combined GLS ${stSummary.avgGls.toFixed(1)}% | Apical Sparing Ratio ${stSummary.apicalSparingRatio.toFixed(2)}`);
-      Object.values(strainStore).forEach(v => {
+      lines.push(`LV Longitudinal Strain (2D STE): Global Longitudinal Strain (GLS) ${stSummary.avgGls.toFixed(1)}%`);
+      ['4c', '3c', '2c'].forEach(vk => {
+        const v = strainStore[vk];
         if (v.glsPeak !== null) {
           lines.push(`  ${v.title} GLS: ${v.glsPeak.toFixed(1)}% (${v.segNames.map((nm, i) => `${nm}: ${v.segPeakStrains[i].toFixed(1)}%`).join(', ')})`);
         }
@@ -2628,13 +2799,14 @@
 
     const stSummary = computeGlobalStrainSummary();
     if (stSummary.avgGls !== null) {
-      const viewLines = Object.values(strainStore)
+      const viewLines = ['4c', '3c', '2c']
+        .map(vk => strainStore[vk])
         .filter(v => v.glsPeak !== null)
         .map(v => `• <b>${v.title} GLS:</b> ${v.glsPeak.toFixed(1)}%`)
         .join('<br>');
       html += `<div style="margin-bottom:10px;padding:8px;background:#1e293b;border:1px solid #fb7185;border-radius:6px;">
         <strong style="color:#fb7185;">🍩 LV Longitudinal Strain (2D STE):</strong><br>
-        Combined GLS: <b>${stSummary.avgGls.toFixed(1)}%</b> | Apical Sparing Ratio: <b>${stSummary.apicalSparingRatio.toFixed(2)}</b><br>${viewLines}
+        Global Longitudinal Strain (GLS): <b>${stSummary.avgGls.toFixed(1)}%</b><br>${viewLines}
       </div>`;
     }
 
