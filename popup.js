@@ -575,7 +575,16 @@
     stopStrainLoop();
     if (!frameList || frameList.length === 0 || !framesScreen || framesScreen.length === 0) return;
 
-    activeLoopState = { viewKey, frameList, framesScreen, thickScreenPx, idx: 0, vp };
+    const v = strainStore[viewKey];
+    activeLoopState = {
+      viewKey,
+      frameList,
+      framesScreen,
+      segCurves: v ? v.segCurves : null,
+      thickScreenPx,
+      idx: 0,
+      vp
+    };
     stopStrainLoopBtn.style.display = 'block';
     canvas.style.pointerEvents = 'none';
 
@@ -584,13 +593,16 @@
         stopStrainLoop();
         return;
       }
-      const { frameList: fList, framesScreen: fPts, thickScreenPx: tPx, vp: viewport } = activeLoopState;
+      const { frameList: fList, framesScreen: fPts, segCurves, thickScreenPx: tPx, vp: viewport } = activeLoopState;
       const curIdx = activeLoopState.idx;
+      const maxIdx = Math.max(1, fList.length - 1);
+      const progress = curIdx / maxIdx; // 0 at ED -> 1 at ES
       if (viewport && typeof viewport.setImageIdIndex === 'function') {
         viewport.setImageIdIndex(fList[curIdx]);
       }
+      const frameSegStrains = segCurves ? segCurves.map(arr => arr[curIdx] ?? 0) : null;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      drawMyocardialBandOnCtx(ctx, fPts[curIdx], tPx, '#22c55e', 'rgba(34,197,94,0.26)', false);
+      drawTomTecStrainBandOnCtx(ctx, fPts[curIdx], tPx, progress, frameSegStrains, false);
       activeLoopState.idx = (curIdx + 1) % fList.length;
     }, 45);
   }
@@ -1255,7 +1267,7 @@
   }
 
   // =========================================================================
-  // PHYSIOLOGIC BIOMECHANICAL 2D SPECKLE-TRACKING ENGINE
+  // TOMTEC-STYLE PHYSIOLOGIC ENDOCARDIAL 2D SPECKLE-TRACKING ENGINE
   // =========================================================================
 
   function resampleOpenCurve(points, n = 37) {
@@ -1318,24 +1330,6 @@
     return cur;
   }
 
-  function projectOntoPolyline(pt, poly) {
-    let bestPt = { ...poly[0] };
-    let minD2 = Infinity;
-    for (let i = 0; i < poly.length - 1; i++) {
-      const a = poly[i], b = poly[i + 1];
-      const vx = b.x - a.x, vy = b.y - a.y;
-      const len2 = vx * vx + vy * vy || 1;
-      const t = Math.max(0, Math.min(1, ((pt.x - a.x) * vx + (pt.y - a.y) * vy) / len2));
-      const px = a.x + t * vx, py = a.y + t * vy;
-      const d2 = (pt.x - px) ** 2 + (pt.y - py) ** 2;
-      if (d2 < minD2) {
-        minD2 = d2;
-        bestPt = { x: px, y: py };
-      }
-    }
-    return bestPt;
-  }
-
   function applySmoothStrainDrag(curve, centerIdx, newScreenPt) {
     const dx = newScreenPt.x - curve[centerIdx].x;
     const dy = newScreenPt.y - curve[centerIdx].y;
@@ -1348,7 +1342,7 @@
     }
   }
 
-  // Multi-Cue Confidence ZNCC (evaluates peak strength, peak sharpness vs sidelobes, and myocardial tissue contrast)
+  // Multi-Cue Confidence ZNCC (evaluates correlation strength, peak prominence vs sidelobes, and tissue contrast)
   function znccMatch2D(grayPrev, grayNext, cols, rows, cx0, cy0, halfWin, searchRad, stride, initDx = 0, initDy = 0) {
     const baseNextX = Math.round(cx0 + initDx);
     const baseNextY = Math.round(cy0 + initDy);
@@ -1375,7 +1369,6 @@
       }
     }
     const stdT = Math.sqrt(varT / Math.max(1, count));
-    // Reject pure black blood-pool / dropout regions (stdT < 4) or flat saturated pericardium
     if (varT < 1e-2 || stdT < 4.0) return { dx: initDx, dy: initDy, conf: 0.02 };
 
     const gridSize = 2 * searchRad + 1;
@@ -1419,7 +1412,6 @@
       }
     }
 
-    // Peak sharpness / sidelobe uniqueness check: find highest score outside a 2px radius of the peak
     let secondPeak = -2;
     for (let iy = 0; iy < gridSize; iy++) {
       for (let ix = 0; ix < gridSize; ix++) {
@@ -1433,7 +1425,6 @@
     const peakProminence = secondPeak > -1.5 ? Math.max(0, bestScore - secondPeak) : 0.25;
     const sharpnessFactor = Math.min(1.0, 0.35 + peakProminence * 3.5);
 
-    // Tissue echogenicity weight (penalize ultra-dark cavity < 18 or ultra-bright pericardium > 235)
     let echoWeight = 1.0;
     if (meanT < 18) echoWeight = Math.max(0.1, meanT / 18);
     else if (meanT > 235) echoWeight = Math.max(0.2, (255 - meanT) / 20);
@@ -1464,7 +1455,7 @@
     };
   }
 
-  // Endocardial Blood-Tissue Interface Edge Gradient Snapper (keeps inner border glued to endocardium)
+  // Endocardial Blood-Tissue Interface Edge Gradient Snapper
   function refineEndocardialEdge(grayImg, cols, rows, pt, normal, maxShiftPx = 2.5) {
     let bestShift = 0;
     let maxGrad = -Infinity;
@@ -1477,7 +1468,7 @@
           outX < 1 || outX >= cols - 1 || outY < 1 || outY >= rows - 1) continue;
       const lumIn = grayImg[inY * cols + inX];
       const lumOut = grayImg[outY * cols + outX];
-      const grad = lumOut - lumIn; // Positive transition from dark blood cavity to brighter myocardium
+      const grad = lumOut - lumIn;
       if (grad > maxGrad && lumIn < 90 && lumOut > 25) {
         maxGrad = grad;
         bestShift = s;
@@ -1490,62 +1481,100 @@
     };
   }
 
-  // Confidence-Modulated Elastic Spline Solver (preserves true pathology where conf is high, smoothly bridges dropout where conf is low)
-  function solveConfidenceElasticCurve(rawPts, predPts, confs, iterations = 14) {
-    const n = rawPts.length;
-    let cur = rawPts.map(p => ({ ...p }));
+  // Decomposed Normal/Tangential Displacement Solver:
+  // 1) Anchors mitral annuli (0, 36) and apical cap (18) to user-traced trajectory
+  // 2) Enforces a smooth base-to-apex tangential displacement field (eliminating tick-mark sliding & 0% vs -38% accordion artifacts)
+  // 3) Preserves real regional hypokinesis/akinesis along the normal (radial thickening) axis where speckle confidence is high
+  function solveTomTecDisplacementField(curvePrev, rawPts, predPts, confs, anchorTargets, iterations = 16) {
+    const n = curvePrev.length;
+    const normals = getOutwardNormals(curvePrev);
 
-    // Compute reference arc-length spacing to prevent non-physiologic bunching
-    const refSegLens = [];
-    for (let i = 0; i < n - 1; i++) {
-      refSegLens.push(Math.hypot(predPts[i + 1].x - predPts[i].x, predPts[i + 1].y - predPts[i].y) || 1);
+    // Decompose raw image-matched displacement and prior predicted displacement into Normal & Tangential components
+    const dispNorm = new Float64Array(n);
+    const dispTang = new Float64Array(n);
+    const priorNorm = new Float64Array(n);
+    const priorTang = new Float64Array(n);
+
+    for (let i = 0; i < n; i++) {
+      const nx = normals[i].nx, ny = normals[i].ny;
+      const tx = -ny, ty = nx; // Unit tangent along curve
+
+      const rdx = rawPts[i].x - curvePrev[i].x;
+      const rdy = rawPts[i].y - curvePrev[i].y;
+      dispNorm[i] = rdx * nx + rdy * ny;
+      dispTang[i] = rdx * tx + rdy * ty;
+
+      const pdx = predPts[i].x - curvePrev[i].x;
+      const pdy = predPts[i].y - curvePrev[i].y;
+      priorNorm[i] = pdx * nx + pdy * ny;
+      priorTang[i] = pdx * tx + pdy * ty;
     }
+
+    // Lock anatomical anchors (0 = Left Annulus, 18 = Apex, 36 = Right Annulus)
+    const lockIndices = [0, 18, 36];
+    lockIndices.forEach(idx => {
+      const nx = normals[idx].nx, ny = normals[idx].ny;
+      const tx = -ny, ty = nx;
+      const adx = anchorTargets[idx].x - curvePrev[idx].x;
+      const ady = anchorTargets[idx].y - curvePrev[idx].y;
+      dispNorm[idx] = adx * nx + ady * ny;
+      dispTang[idx] = adx * tx + ady * ty;
+      priorNorm[idx] = dispNorm[idx];
+      priorTang[idx] = dispTang[idx];
+    });
+
+    const curN = Float64Array.from(dispNorm);
+    const curT = Float64Array.from(dispTang);
 
     for (let iter = 0; iter < iterations; iter++) {
-      const next = cur.map(p => ({ ...p }));
+      const nextN = Float64Array.from(curN);
+      const nextT = Float64Array.from(curT);
+
       for (let i = 0; i < n; i++) {
+        if (i === 0 || i === 18 || i === 36) continue;
+
         const wData = Math.max(0.05, Math.min(0.95, confs[i]));
-        // Adaptive stiffness: loose when speckle confidence is strong (preserves akinesis/dyskinesis), stiff in dropout
-        const stiffSmooth = 0.65 * (1.0 - 0.72 * wData);
-        const stiffSpring = 0.28 * (1.0 - 0.60 * wData);
 
-        let fx = wData * (rawPts[i].x - cur[i].x) + (1 - wData) * 0.35 * (predPts[i].x - cur[i].x);
-        let fy = wData * (rawPts[i].y - cur[i].y) + (1 - wData) * 0.35 * (predPts[i].y - cur[i].y);
+        // Normal (radial inward thickening): adaptive elasticity preserves true RWMA when speckle confidence is strong
+        const wNormData = 0.25 + 0.65 * wData;
+        const lapN = 0.5 * (curN[i - 1] + curN[i + 1]) - curN[i];
+        const pullPriorN = priorNorm[i] - curN[i];
+        const pullDataN = dispNorm[i] - curN[i];
+        const stiffNorm = 0.65 * (1.0 - 0.65 * wData);
+        nextN[i] += 0.45 * (wNormData * pullDataN + (1 - wNormData) * 0.6 * pullPriorN + stiffNorm * lapN);
 
-        if (i > 0 && i < n - 1) {
-          // Laplacian curvature smoothness
-          const lapX = 0.5 * (cur[i - 1].x + cur[i + 1].x) - cur[i].x;
-          const lapY = 0.5 * (cur[i - 1].y + cur[i + 1].y) - cur[i].y;
-          fx += stiffSmooth * lapX;
-          fy += stiffSmooth * lapY;
-
-          // Longitudinal spring tension (prevents nodes from bunching or ripping apart)
-          const dPrevX = cur[i - 1].x - cur[i].x;
-          const dPrevY = cur[i - 1].y - cur[i].y;
-          const lenPrev = Math.hypot(dPrevX, dPrevY) || 1;
-          const stretchPrev = (lenPrev - refSegLens[i - 1]) / lenPrev;
-
-          const dNextX = cur[i + 1].x - cur[i].x;
-          const dNextY = cur[i + 1].y - cur[i].y;
-          const lenNext = Math.hypot(dNextX, dNextY) || 1;
-          const stretchNext = (lenNext - refSegLens[i]) / lenNext;
-
-          fx += stiffSpring * (dPrevX * stretchPrev + dNextX * stretchNext);
-          fy += stiffSpring * (dPrevY * stretchPrev + dNextY * stretchNext);
-        }
-
-        next[i].x += 0.45 * fx;
-        next[i].y += 0.45 * fy;
+        // Tangential (longitudinal base-to-apex shortening): strong smooth gradient prevents tick-mark bunching/lagging
+        const wTangData = 0.15 + 0.40 * wData;
+        const lapT = 0.5 * (curT[i - 1] + curT[i + 1]) - curT[i];
+        const pullPriorT = priorTang[i] - curT[i];
+        const pullDataT = dispTang[i] - curT[i];
+        nextT[i] += 0.50 * (wTangData * pullDataT + (1 - wTangData) * 0.75 * pullPriorT + 0.78 * lapT);
       }
-      cur = next;
+
+      for (let i = 0; i < n; i++) {
+        curN[i] = nextN[i];
+        curT[i] = nextT[i];
+      }
     }
-    return regularizeNormalsOnly(cur, 1);
+
+    const solved = curvePrev.map((p, i) => {
+      if (i === 0 || i === 18 || i === 36) {
+        return { x: anchorTargets[i].x, y: anchorTargets[i].y };
+      }
+      const nx = normals[i].nx, ny = normals[i].ny;
+      const tx = -ny, ty = nx;
+      return {
+        x: p.x + curN[i] * nx + curT[i] * tx,
+        y: p.y + curN[i] * ny + curT[i] * ty
+      };
+    });
+
+    return regularizeNormalsOnly(solved, 1);
   }
 
   // Dual-Layer Myocardial Tracking with Velocity Prediction & Narrow Corridor
-  function trackMaterialFrameImg(grayPrev, grayNext, cols, rows, curveImg, prevVelImg, priorStepImg, pxPerMm) {
+  function trackMaterialFrameImg(grayPrev, grayNext, cols, rows, curveImg, prevVelImg, priorStepImg, anchorTargets, pxPerMm) {
     const normals = getOutwardNormals(curveImg);
-    // Dual myocardial sampling depths independent of visual band width: subendocardial (~1.5 mm) & mid-myocardial (~3.2 mm)
     const offsetSubEndo = Math.max(2.0, 1.5 * pxPerMm);
     const offsetMidMyo = Math.max(4.5, 3.2 * pxPerMm);
     const halfWin = Math.max(10, Math.round(3.0 * pxPerMm));
@@ -1558,10 +1587,15 @@
       const p = curveImg[k];
       const nrm = normals[k];
 
-      // Kinematic velocity prediction blended with smooth trajectory prior
-      const predDx = 0.65 * prevVelImg[k].dx + 0.35 * priorStepImg[k].dx;
-      const predDy = 0.65 * prevVelImg[k].dy + 0.35 * priorStepImg[k].dy;
+      const predDx = 0.55 * prevVelImg[k].dx + 0.45 * priorStepImg[k].dx;
+      const predDy = 0.55 * prevVelImg[k].dy + 0.45 * priorStepImg[k].dy;
       predPts.push({ x: p.x + predDx, y: p.y + predDy });
+
+      if (k === 0 || k === 18 || k === 36) {
+        rawPts.push({ x: anchorTargets[k].x, y: anchorTargets[k].y });
+        confs.push(1.0);
+        continue;
+      }
 
       // Layer 1: Subendocardial speckles
       const c1x = Math.round(p.x + nrm.nx * offsetSubEndo);
@@ -1586,7 +1620,6 @@
         combinedConf = Math.max(fine1.conf, fine2.conf) * 0.7 + (wSum / 2) * 0.3;
       }
 
-      // Clamp maximum single-frame jump relative to predicted trajectory (prevents non-physiologic spikes)
       const residualX = matchDx - predDx;
       const residualY = matchDy - predDy;
       const resMag = Math.hypot(residualX, residualY);
@@ -1607,7 +1640,7 @@
       confs.push(combinedConf);
     }
 
-    const solvedCurve = solveConfidenceElasticCurve(rawPts, predPts, confs, 14);
+    const solvedCurve = solveTomTecDisplacementField(curveImg, rawPts, predPts, confs, anchorTargets, 16);
     const nextVel = solvedCurve.map((sp, k) => ({
       dx: sp.x - curveImg[k].x,
       dy: sp.y - curveImg[k].y
@@ -1739,7 +1772,7 @@
       return;
     }
 
-    st(`⏳ Running Physiologic 2D Speckle Tracking on <strong>${v.title}</strong> across Frames ${edF + 1} → ${esF + 1}...`);
+    st(`⏳ Running TomTec-Style Endocardial 2D Speckle Tracking on <strong>${v.title}</strong> across Frames ${edF + 1} → ${esF + 1}...`);
 
     const step = esF > edF ? 1 : -1;
     const frameList = [];
@@ -1765,46 +1798,55 @@
     const edCurveImg = v.edPtsScreen.map(p => screenToImg(p.x, p.y));
     const esCurveImg = v.esPtsScreen.map(p => screenToImg(p.x, p.y));
 
-    // Smooth trajectory prior per node from ED -> ES
-    const fwdPriorStep = edCurveImg.map((ep, k) => ({
+    // Cosine-eased physiologic systolic timing profile (0 at ED -> 1 at ES)
+    function getTimedAnchorCurve(tNorm) {
+      const ease = 0.5 * (1 - Math.cos(Math.PI * tNorm));
+      return edCurveImg.map((ep, k) => ({
+        x: ep.x + (esCurveImg[k].x - ep.x) * ease,
+        y: ep.y + (esCurveImg[k].y - ep.y) * ease
+      }));
+    }
+
+    // Forward pass (ED -> ES)
+    const fwd = [edCurveImg.map(p => ({ ...p }))];
+    let curVelFwd = edCurveImg.map((ep, k) => ({
       dx: (esCurveImg[k].x - ep.x) / Math.max(1, N - 1),
       dy: (esCurveImg[k].y - ep.y) / Math.max(1, N - 1)
     }));
 
-    const fwd = [edCurveImg.map(p => ({ ...p }))];
-    let curVelFwd = fwdPriorStep.map(v0 => ({ ...v0 }));
     for (let i = 0; i < N - 1; i++) {
-      const res = trackMaterialFrameImg(grays[i], grays[i + 1], cols, rows, fwd[i], curVelFwd, fwdPriorStep, pxPerMm);
+      const prevAnchor = getTimedAnchorCurve(i / Math.max(1, N - 1));
+      const nextAnchor = getTimedAnchorCurve((i + 1) / Math.max(1, N - 1));
+      const priorStep = nextAnchor.map((np, k) => ({
+        dx: np.x - prevAnchor[k].x,
+        dy: np.y - prevAnchor[k].y
+      }));
+      const res = trackMaterialFrameImg(grays[i], grays[i + 1], cols, rows, fwd[i], curVelFwd, priorStep, nextAnchor, pxPerMm);
       fwd.push(res.curve);
       curVelFwd = res.vel;
     }
 
-    // Dual-anchored closure at ES (respects user-traced ES endocardium)
-    const alignedEs = fwd[N - 1].map((fp, k) => {
-      if (k === 0) return { ...esCurveImg[0] };
-      if (k === 36) return { ...esCurveImg[36] };
-      const proj = projectOntoPolyline(fp, esCurveImg);
-      return {
-        x: 0.45 * proj.x + 0.55 * esCurveImg[k].x,
-        y: 0.45 * proj.y + 0.55 * esCurveImg[k].y
-      };
-    });
-
-    const bwdPriorStep = alignedEs.map((sp, k) => ({
+    // Backward pass (ES -> ED) anchored directly to user-traced ES endocardium
+    const bwd = new Array(N);
+    bwd[N - 1] = esCurveImg.map(p => ({ ...p }));
+    let curVelBwd = esCurveImg.map((sp, k) => ({
       dx: (edCurveImg[k].x - sp.x) / Math.max(1, N - 1),
       dy: (edCurveImg[k].y - sp.y) / Math.max(1, N - 1)
     }));
 
-    const bwd = new Array(N);
-    bwd[N - 1] = alignedEs;
-    let curVelBwd = bwdPriorStep.map(v0 => ({ ...v0 }));
     for (let i = N - 1; i > 0; i--) {
-      const res = trackMaterialFrameImg(grays[i], grays[i - 1], cols, rows, bwd[i], curVelBwd, bwdPriorStep, pxPerMm);
+      const prevAnchor = getTimedAnchorCurve(i / Math.max(1, N - 1));
+      const nextAnchor = getTimedAnchorCurve((i - 1) / Math.max(1, N - 1));
+      const priorStep = nextAnchor.map((np, k) => ({
+        dx: np.x - prevAnchor[k].x,
+        dy: np.y - prevAnchor[k].y
+      }));
+      const res = trackMaterialFrameImg(grays[i], grays[i - 1], cols, rows, bwd[i], curVelBwd, priorStep, nextAnchor, pxPerMm);
       bwd[i - 1] = res.curve;
       curVelBwd = res.vel;
     }
 
-    // Cosine-eased bidirectional fusion for smooth physiologic timing without endpoint whip
+    // Cosine-eased bidirectional fusion (exact closure on ED and ES)
     const trackedImg = [];
     for (let i = 0; i < N; i++) {
       const t = i / Math.max(1, N - 1);
@@ -1815,7 +1857,7 @@
       })));
     }
 
-    // Two-pass zero-phase temporal smoothing across frames (preserves peak systolic excursion)
+    // Two-pass zero-phase temporal smoothing across interior frames
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 1; i < N - 1; i++) {
         trackedImg[i] = trackedImg[i].map((p, k) => ({
@@ -1827,20 +1869,7 @@
 
     v.trackedFramesScreen = trackedImg.map(curve => curve.map(p => imgToScreen(p.x, p.y)));
 
-    drawnShapes = drawnShapes.filter(s => s.tag !== `strain${viewKey}_tracked`);
-    drawnShapes.push({
-      type: 'strain_band',
-      subType: 'strain_tracked',
-      tag: `strain${viewKey}_tracked`,
-      itemId: `strain_${viewKey}`,
-      thickMm,
-      cmPerPixel: scale,
-      visible: true,
-      pts: v.trackedFramesScreen[N - 1].map(p => ({ ...p })),
-      color: '#22c55e',
-      fillColor: 'rgba(34, 197, 94, 0.24)'
-    });
-
+    // Compute Lagrangian Longitudinal Strain strictly along the inner endocardial border (TomTec Endo mode)
     const segLenEd = new Array(6).fill(0);
     for (let s = 0; s < 6; s++) {
       for (let k = s * 6; k < (s + 1) * 6; k++) {
@@ -1850,9 +1879,7 @@
     const totalEd = segLenEd.reduce((a, b) => a + b, 0);
 
     const segCurves = Array.from({ length: 6 }, () => [0]);
-    const segPeak = new Array(6).fill(0);
     const glsCurve = [0];
-    let peakGls = 0;
 
     for (let i = 1; i < N; i++) {
       let totLen = 0;
@@ -1864,22 +1891,40 @@
         totLen += len;
         const stVal = ((len - segLenEd[s]) / segLenEd[s]) * 100;
         segCurves[s].push(stVal);
-        if (stVal < segPeak[s]) segPeak[s] = stVal;
       }
       const glsVal = ((totLen - totalEd) / totalEd) * 100;
       glsCurve.push(glsVal);
-      if (glsVal < peakGls) peakGls = glsVal;
     }
 
-    v.segPeakStrains = segPeak;
+    // End-Systolic Strain (ES frame, matching TomTec End-Systolic Longitudinal Strain)
+    const segEs = segCurves.map(arr => arr[arr.length - 1]);
+    const esGls = glsCurve[glsCurve.length - 1];
+
+    v.segPeakStrains = segEs;
     v.segCurves = segCurves;
-    v.glsPeak = peakGls;
+    v.glsPeak = esGls;
     v.glsCurve = glsCurve;
+
+    drawnShapes = drawnShapes.filter(s => s.tag !== `strain${viewKey}_tracked`);
+    drawnShapes.push({
+      type: 'strain_band',
+      subType: 'strain_tracked',
+      tag: `strain${viewKey}_tracked`,
+      itemId: `strain_${viewKey}`,
+      thickMm,
+      cmPerPixel: scale,
+      visible: true,
+      pts: v.trackedFramesScreen[N - 1].map(p => ({ ...p })),
+      segStrains: segEs,
+      progress: 1.0,
+      color: '#22c55e',
+      fillColor: 'rgba(220, 38, 38, 0.30)'
+    });
 
     updateStrainLabels(viewKey);
     syncStrainViewToSimpsonEF(viewKey);
 
-    const segSummaryHtml = v.segNames.map((nm, idx) => `• ${nm}: <strong>${segPeak[idx].toFixed(1)}%</strong>`).join('<br>');
+    const segSummaryHtml = v.segNames.map((nm, idx) => `• ${nm}: <strong>${segEs[idx].toFixed(1)}%</strong>`).join('<br>');
     const globalSummary = computeGlobalStrainSummary();
     const efMetrics = computeEFMetrics();
     let efLine = '';
@@ -1891,15 +1936,15 @@
       efLine = `<br>🫀 <strong>2C Simpson EF: ${efMetrics.ef2Disk.toFixed(1)}%</strong> (EDV ${volStore.edv2.volDisk.toFixed(0)} mL / ESV ${volStore.esv2.volDisk.toFixed(0)} mL)`;
     }
 
-    const html = `🍩 <strong style="color:#fb7185;">${v.title} Peak GLS: ${peakGls.toFixed(1)}%</strong> (${thickMm}mm band — looping non-stop)<br>${segSummaryHtml}${globalSummary.htmlLine}${efLine}`;
+    const html = `🍩 <strong style="color:#fb7185;">${v.title} GLS: ${esGls.toFixed(1)}%</strong> (${thickMm}mm band — looping non-stop)<br>${segSummaryHtml}${globalSummary.htmlLine}${efLine}`;
     upsertMeasItem({
       id: `strain_${viewKey}`,
       kind: 'strain',
       tag: viewKey,
-      label: `${v.title} GLS (${peakGls.toFixed(1)}%)`,
+      label: `${v.title} GLS (${esGls.toFixed(1)}%)`,
       color: '#fb7185',
       summaryHtml: html,
-      plainText: `${v.title} GLS: ${peakGls.toFixed(1)}% (${v.segNames.map((nm, i) => `${nm}: ${segPeak[i].toFixed(1)}%`).join(', ')})`
+      plainText: `${v.title} GLS: ${esGls.toFixed(1)}% (${v.segNames.map((nm, i) => `${nm}: ${segEs[i].toFixed(1)}%`).join(', ')})`
     });
     st(html);
 
@@ -1907,7 +1952,9 @@
   }
 
   function computeGlobalStrainSummary() {
-    const trackedViews = Object.values(strainStore).filter(v => v.glsPeak !== null && Array.isArray(v.segPeakStrains));
+    const trackedViews = ['4c', '3c', '2c']
+      .map(vk => strainStore[vk])
+      .filter(v => v.glsPeak !== null && Array.isArray(v.segPeakStrains));
     if (trackedViews.length === 0) {
       return { avgGls: null, htmlLine: '' };
     }
@@ -1920,25 +1967,180 @@
     };
   }
 
-  // Standard 2D STE Clinical Bullseye Color Scale:
-  // Deep Red = High negative shortening (<= -18%), Pink/Light Red = Reduced (-12% to -16%),
-  // Pale/Light Blue = Akinetic (~0% to -6%), Deep Blue = Dyskinetic positive lengthening (> 0%)
-  function getStrainColor(val) {
-    if (val === null || val === undefined || isNaN(val)) return '#1e293b';
-    if (val <= -20) return '#991b1b';
-    if (val <= -17) return '#dc2626';
-    if (val <= -14) return '#ef4444';
-    if (val <= -11) return '#f87171';
-    if (val <= -7)  return '#fca5a5';
-    if (val <= -3)  return '#bae6fd';
-    if (val <= 0)   return '#38bdf8';
-    return '#1d4ed8';
+  // TomTec Clinical Bullseye Color Ramp:
+  // Deep Red = Very high negative strain (<= -20%), Red/Pink = Moderate/Reduced (-10% to -18%),
+  // Pale/Light Blue = Akinetic (~0% to -5%), Deep Blue = Dyskinetic (> 0%)
+  function getStrainRgb(val) {
+    if (val === null || val === undefined || isNaN(val)) return [30, 41, 59];
+    const stops = [
+      { v: -22, r: 153, g: 27,  b: 27  }, // Deep Crimson Red
+      { v: -18, r: 220, g: 38,  b: 38  }, // Bright Red
+      { v: -14, r: 239, g: 68,  b: 68  }, // Medium Red
+      { v: -10, r: 248, g: 113, b: 113 }, // Light Red / Coral
+      { v: -6,  r: 252, g: 165, b: 165 }, // Pale Pink
+      { v: -2,  r: 186, g: 230, b: 253 }, // Very Light Blue
+      { v: 0,   r: 56,  g: 189, b: 248 }, // Sky Blue (Akinetic)
+      { v: 5,   r: 29,  g: 78,  b: 216 }  // Deep Blue (Dyskinetic)
+    ];
+    if (val <= stops[0].v) return [stops[0].r, stops[0].g, stops[0].b];
+    const last = stops[stops.length - 1];
+    if (val >= last.v) return [last.r, last.g, last.b];
+    for (let i = 0; i < stops.length - 1; i++) {
+      const a = stops[i], b = stops[i + 1];
+      if (val >= a.v && val <= b.v) {
+        const t = (val - a.v) / (b.v - a.v);
+        return [
+          Math.round(a.r + (b.r - a.r) * t),
+          Math.round(a.g + (b.g - a.g) * t),
+          Math.round(a.b + (b.b - a.b) * t)
+        ];
+      }
+    }
+    return [220, 38, 38];
+  }
+
+  function getStrainColor(val, alpha = 1.0) {
+    const [r, g, b] = getStrainRgb(val);
+    return alpha < 1.0 ? `rgba(${r},${g},${b},${alpha})` : `rgb(${r},${g},${b})`;
   }
 
   function getStrainTextColor(val) {
     if (val === null || val === undefined || isNaN(val)) return '#94a3b8';
-    if (val <= -13 || val > 0) return '#ffffff';
+    if (val <= -13 || val > 0.5) return '#ffffff';
     return '#0f172a';
+  }
+
+  // Render TomTec-Style Smoothly Interpolated 18-Segment Bull's-Eye Heatmap
+  function renderTomTecBullseyeHeatmap(bCanvas, walls, avgGls) {
+    const bCtx = bCanvas.getContext('2d');
+    const w = bCanvas.width;
+    const h = bCanvas.height;
+    bCtx.clearRect(0, 0, w, h);
+
+    const cx = w / 2;
+    const cy = h / 2 + 4;
+    const rMax = 152;
+    const rMidBoundary = 102;
+    const rApicalBoundary = 52;
+
+    // Pixel-level radial + angular bilinear interpolation across the closed 18-segment circle
+    const imgData = bCtx.createImageData(w, h);
+    const data = imgData.data;
+
+    for (let py = 0; py < h; py++) {
+      for (let px = 0; px < w; px++) {
+        const dx = px - cx;
+        const dy = py - cy;
+        const r = Math.hypot(dx, dy);
+        if (r > rMax) continue;
+
+        // Angle normalized so 12 o'clock (Anterior) center is sector 0
+        let ang = Math.atan2(dy, dx) - (-Math.PI / 2 - Math.PI / 6);
+        while (ang < 0) ang += Math.PI * 2;
+        while (ang >= Math.PI * 2) ang -= Math.PI * 2;
+
+        const sectorFloat = (ang / (Math.PI * 2)) * 6;
+        const s0 = Math.floor(sectorFloat) % 6;
+        const s1 = (s0 + 1) % 6;
+        const sFrac = sectorFloat - Math.floor(sectorFloat);
+        // Smooth cosine blend across angular boundaries
+        const angBlend = 0.5 * (1 - Math.cos(Math.PI * Math.max(0, Math.min(1, (sFrac - 0.15) / 0.70))));
+
+        // Radial coordinate u in [0, 3]: 0..1 = Apical, 1..2 = Mid, 2..3 = Basal
+        let u;
+        if (r <= rApicalBoundary) u = 0.5 * (r / rApicalBoundary);
+        else if (r <= rMidBoundary) u = 0.5 + ((r - rApicalBoundary) / (rMidBoundary - rApicalBoundary));
+        else u = 1.5 + ((r - rMidBoundary) / (rMax - rMidBoundary));
+        u = Math.max(0, Math.min(2, u));
+
+        const r0 = Math.floor(u);
+        const r1 = Math.min(2, r0 + 1);
+        const rFrac = u - r0;
+
+        const getWallRingVal = (wIdx, ringIdx) => {
+          const wallObj = walls[wIdx];
+          if (ringIdx === 0) return wallObj.apical;
+          if (ringIdx === 1) return wallObj.mid;
+          return wallObj.basal;
+        };
+
+        const v00 = getWallRingVal(s0, r0);
+        const v10 = getWallRingVal(s1, r0);
+        const v01 = getWallRingVal(s0, r1);
+        const v11 = getWallRingVal(s1, r1);
+
+        const validVals = [v00, v10, v01, v11].filter(v => v !== null && !isNaN(v));
+        let rgb;
+        if (validVals.length === 0) {
+          rgb = [30, 41, 59];
+        } else {
+          const fallback = validVals.reduce((a, b) => a + b, 0) / validVals.length;
+          const a00 = v00 ?? fallback;
+          const a10 = v10 ?? fallback;
+          const a01 = v01 ?? fallback;
+          const a11 = v11 ?? fallback;
+
+          const topVal = a00 * (1 - angBlend) + a10 * angBlend;
+          const botVal = a01 * (1 - angBlend) + a11 * angBlend;
+          const interpVal = topVal * (1 - rFrac) + botVal * rFrac;
+          rgb = getStrainRgb(interpVal);
+        }
+
+        const idx = (py * w + px) * 4;
+        data[idx] = rgb[0];
+        data[idx + 1] = rgb[1];
+        data[idx + 2] = rgb[2];
+        data[idx + 3] = 255;
+      }
+    }
+    bCtx.putImageData(imgData, 0, 0);
+
+    // Crisp TomTec-style segment grid lines & outer border
+    bCtx.strokeStyle = 'rgba(15, 23, 42, 0.78)';
+    bCtx.lineWidth = 1.6;
+    [rApicalBoundary, rMidBoundary, rMax].forEach(rad => {
+      bCtx.beginPath();
+      bCtx.arc(cx, cy, rad, 0, Math.PI * 2);
+      bCtx.stroke();
+    });
+
+    for (let idx = 0; idx < 6; idx++) {
+      const ang = -Math.PI / 2 - Math.PI / 6 + idx * (Math.PI / 3);
+      bCtx.beginPath();
+      bCtx.moveTo(cx, cy);
+      bCtx.lineTo(cx + rMax * Math.cos(ang), cy + rMax * Math.sin(ang));
+      bCtx.stroke();
+    }
+
+    // Segment strain values & anatomical wall labels
+    walls.forEach((wallObj, idx) => {
+      const startAng = -Math.PI / 2 - Math.PI / 6 + idx * (Math.PI / 3);
+      const midAng = startAng + Math.PI / 6;
+
+      const ringPositions = [
+        { rMid: rApicalBoundary * 0.62, val: wallObj.apical },
+        { rMid: (rApicalBoundary + rMidBoundary) / 2, val: wallObj.mid },
+        { rMid: (rMidBoundary + rMax) / 2, val: wallObj.basal }
+      ];
+
+      ringPositions.forEach(rp => {
+        const tx = cx + rp.rMid * Math.cos(midAng);
+        const ty = cy + rp.rMid * Math.sin(midAng);
+        bCtx.fillStyle = getStrainTextColor(rp.val);
+        bCtx.font = 'bold 11px sans-serif';
+        bCtx.textAlign = 'center';
+        bCtx.textBaseline = 'middle';
+        bCtx.fillText(rp.val !== null ? `${rp.val.toFixed(1)}` : '—', tx, ty);
+      });
+
+      const lx = cx + (rMax + 20) * Math.cos(midAng);
+      const ly = cy + (rMax + 20) * Math.sin(midAng);
+      bCtx.fillStyle = '#cbd5e1';
+      bCtx.font = 'bold 10px sans-serif';
+      bCtx.textAlign = 'center';
+      bCtx.textBaseline = 'middle';
+      bCtx.fillText(wallObj.name, lx, ly);
+    });
   }
 
   function showStrainBullseyeModal() {
@@ -1958,12 +2160,12 @@
     const s3 = strainStore['3c'].segPeakStrains;
 
     const walls = [
-      { name: 'Ant',     basal: s2 ? s2[5] : null, mid: s2 ? s2[4] : null, apical: s2 ? s2[3] : null },
-      { name: 'AntSept', basal: s3 ? s3[5] : null, mid: s3 ? s3[4] : null, apical: s3 ? s3[3] : null },
-      { name: 'InfSept', basal: s4 ? s4[0] : null, mid: s4 ? s4[1] : null, apical: s4 ? s4[2] : null },
-      { name: 'Inf',     basal: s2 ? s2[0] : null, mid: s2 ? s2[1] : null, apical: s2 ? s2[2] : null },
-      { name: 'InfLat',  basal: s3 ? s3[0] : null, mid: s3 ? s3[1] : null, apical: s3 ? s3[2] : null },
-      { name: 'AntLat',  basal: s4 ? s4[5] : null, mid: s4 ? s4[4] : null, apical: s4 ? s4[3] : null }
+      { name: 'Anterior', basal: s2 ? s2[5] : null, mid: s2 ? s2[4] : null, apical: s2 ? s2[3] : null },
+      { name: 'AntLat',   basal: s4 ? s4[5] : null, mid: s4 ? s4[4] : null, apical: s4 ? s4[3] : null },
+      { name: 'InfLat',   basal: s3 ? s3[0] : null, mid: s3 ? s3[1] : null, apical: s3 ? s3[2] : null },
+      { name: 'Inferior', basal: s2 ? s2[0] : null, mid: s2 ? s2[1] : null, apical: s2 ? s2[2] : null },
+      { name: 'InfSept',  basal: s4 ? s4[0] : null, mid: s4 ? s4[1] : null, apical: s4 ? s4[2] : null },
+      { name: 'AntSept',  basal: s3 ? s3[5] : null, mid: s3 ? s3[4] : null, apical: s3 ? s3[3] : null }
     ];
 
     const glsText = summary.avgGls !== null ? `${summary.avgGls.toFixed(1)}%` : 'Not Tracked Yet';
@@ -2026,66 +2228,7 @@
     document.body.appendChild(modal);
 
     const bCanvas = document.getElementById('bullseyeCanvas');
-    const bCtx = bCanvas.getContext('2d');
-    const cx = bCanvas.width / 2;
-    const cy = bCanvas.height / 2 + 6;
-    const radii = [32, 74, 116, 158];
-
-    walls.forEach((w, idx) => {
-      const startAng = -Math.PI / 2 - Math.PI / 6 + idx * (Math.PI / 3);
-      const endAng = startAng + (Math.PI / 3);
-      const midAng = (startAng + endAng) / 2;
-
-      const rings = [
-        { rIn: radii[0], rOut: radii[1], val: w.apical },
-        { rIn: radii[1], rOut: radii[2], val: w.mid },
-        { rIn: radii[2], rOut: radii[3], val: w.basal }
-      ];
-
-      rings.forEach(ring => {
-        bCtx.beginPath();
-        bCtx.arc(cx, cy, ring.rOut, startAng, endAng);
-        bCtx.arc(cx, cy, ring.rIn, endAng, startAng, true);
-        bCtx.closePath();
-        bCtx.fillStyle = getStrainColor(ring.val);
-        bCtx.fill();
-        bCtx.strokeStyle = '#0f172a';
-        bCtx.lineWidth = 2;
-        bCtx.stroke();
-
-        const rMid = (ring.rIn + ring.rOut) / 2;
-        const tx = cx + rMid * Math.cos(midAng);
-        const ty = cy + rMid * Math.sin(midAng);
-        bCtx.fillStyle = getStrainTextColor(ring.val);
-        bCtx.font = 'bold 11px sans-serif';
-        bCtx.textAlign = 'center';
-        bCtx.textBaseline = 'middle';
-        bCtx.fillText(ring.val !== null ? `${ring.val.toFixed(0)}%` : '—', tx, ty);
-      });
-
-      const lx = cx + (radii[3] + 18) * Math.cos(midAng);
-      const ly = cy + (radii[3] + 18) * Math.sin(midAng);
-      bCtx.fillStyle = '#94a3b8';
-      bCtx.font = 'bold 10px sans-serif';
-      bCtx.textAlign = 'center';
-      bCtx.textBaseline = 'middle';
-      bCtx.fillText(w.name, lx, ly);
-    });
-
-    bCtx.beginPath();
-    bCtx.arc(cx, cy, radii[0], 0, Math.PI * 2);
-    bCtx.fillStyle = '#020617';
-    bCtx.fill();
-    bCtx.strokeStyle = '#38bdf8';
-    bCtx.lineWidth = 1.5;
-    bCtx.stroke();
-    bCtx.fillStyle = '#38bdf8';
-    bCtx.font = 'bold 10px sans-serif';
-    bCtx.textAlign = 'center';
-    bCtx.fillText('GLS', cx, cy - 7);
-    bCtx.fillStyle = '#ffffff';
-    bCtx.font = 'bold 11px sans-serif';
-    bCtx.fillText(summary.avgGls !== null ? `${summary.avgGls.toFixed(1)}%` : 'N/A', cx, cy + 7);
+    renderTomTecBullseyeHeatmap(bCanvas, walls, summary.avgGls);
 
     const cCanvas = document.getElementById('strainCurvesCanvas');
     const cCtx = cCanvas.getContext('2d');
@@ -2189,7 +2332,7 @@
       const v = strainStore[vk];
       if (v.glsPeak !== null) {
         const segHtml = v.segNames.map((nm, i) => `• ${nm}: <strong>${v.segPeakStrains[i].toFixed(1)}%</strong>`).join('<br>');
-        st(`🍩 <strong style="color:#fb7185;">${v.title} Peak GLS: ${v.glsPeak.toFixed(1)}%</strong><br>${segHtml}`);
+        st(`🍩 <strong style="color:#fb7185;">${v.title} GLS: ${v.glsPeak.toFixed(1)}%</strong><br>${segHtml}`);
       } else {
         st(`🍩 <strong>${v.title} Strain</strong>: Click <strong>ED</strong> on end-diastolic frame, trace annulus → apex → annulus, then repeat for <strong>ES</strong> and click <strong>⚡ Track</strong>.`);
       }
@@ -2224,33 +2367,79 @@
     };
   });
 
-  function drawMyocardialBandOnCtx(targetCtx, innerScreenPts, thickPx, strokeColor, fillColor, showHandles = false) {
+  // TomTec-Style Dynamic Myocardial Band Renderer:
+  // - Inner green endocardial contour
+  // - Dynamic systolic wall thickening (outer ROI widens ~35% from ED to ES)
+  // - Per-segment live color tinting (green at ED -> red as each segment shortens) + crisp segmental divider ticks
+  function drawTomTecStrainBandOnCtx(targetCtx, innerScreenPts, baseThickPx, progress = 0, segStrains = null, showHandles = false, overrideStroke = null, overrideFill = null) {
     if (!innerScreenPts || innerScreenPts.length < 2) return;
     const normals = getOutwardNormals(innerScreenPts);
+
+    // Dynamic systolic myocardial thickening (incompressibility: radial thickness increases ~35% toward ES)
+    const dynamicThickPx = baseThickPx * (1.0 + 0.35 * Math.max(0, Math.min(1, progress)));
+
     const outerScreenPts = innerScreenPts.map((p, i) => ({
-      x: p.x + normals[i].nx * thickPx,
-      y: p.y + normals[i].ny * thickPx
+      x: p.x + normals[i].nx * dynamicThickPx,
+      y: p.y + normals[i].ny * dynamicThickPx
     }));
 
-    targetCtx.beginPath();
-    innerScreenPts.forEach((p, i) => i === 0 ? targetCtx.moveTo(p.x, p.y) : targetCtx.lineTo(p.x, p.y));
-    for (let i = outerScreenPts.length - 1; i >= 0; i--) {
-      targetCtx.lineTo(outerScreenPts[i].x, outerScreenPts[i].y);
+    if (innerScreenPts.length === 37 && Array.isArray(segStrains) && segStrains.length === 6) {
+      for (let s = 0; s < 6; s++) {
+        const iStart = s * 6;
+        const iEnd = (s + 1) * 6;
+        const stVal = segStrains[s];
+        // Smooth transition from green (0%) to TomTec strain color as shortening develops
+        const blendFactor = Math.min(1, Math.abs(stVal) / 14);
+        const [rS, gS, bS] = getStrainRgb(stVal);
+        const r = Math.round(34 * (1 - blendFactor) + rS * blendFactor);
+        const g = Math.round(197 * (1 - blendFactor) + gS * blendFactor);
+        const b = Math.round(94 * (1 - blendFactor) + bS * blendFactor);
+
+        targetCtx.beginPath();
+        for (let k = iStart; k <= iEnd; k++) {
+          if (k === iStart) targetCtx.moveTo(innerScreenPts[k].x, innerScreenPts[k].y);
+          else targetCtx.lineTo(innerScreenPts[k].x, innerScreenPts[k].y);
+        }
+        for (let k = iEnd; k >= iStart; k--) {
+          targetCtx.lineTo(outerScreenPts[k].x, outerScreenPts[k].y);
+        }
+        targetCtx.closePath();
+        targetCtx.fillStyle = `rgba(${r},${g},${b},0.34)`;
+        targetCtx.fill();
+      }
+    } else {
+      targetCtx.beginPath();
+      innerScreenPts.forEach((p, i) => i === 0 ? targetCtx.moveTo(p.x, p.y) : targetCtx.lineTo(p.x, p.y));
+      for (let i = outerScreenPts.length - 1; i >= 0; i--) {
+        targetCtx.lineTo(outerScreenPts[i].x, outerScreenPts[i].y);
+      }
+      targetCtx.closePath();
+      targetCtx.fillStyle = overrideFill || 'rgba(56,189,248,0.22)';
+      targetCtx.fill();
     }
-    targetCtx.closePath();
-    targetCtx.fillStyle = fillColor;
-    targetCtx.fill();
-    targetCtx.strokeStyle = strokeColor;
-    targetCtx.lineWidth = 2;
+
+    // Outer epicardial ROI border
+    targetCtx.beginPath();
+    outerScreenPts.forEach((p, i) => i === 0 ? targetCtx.moveTo(p.x, p.y) : targetCtx.lineTo(p.x, p.y));
+    targetCtx.strokeStyle = overrideStroke || 'rgba(248, 113, 113, 0.85)';
+    targetCtx.lineWidth = 1.5;
     targetCtx.stroke();
 
+    // Inner bright green endocardial contour (TomTec Endo line)
+    targetCtx.beginPath();
+    innerScreenPts.forEach((p, i) => i === 0 ? targetCtx.moveTo(p.x, p.y) : targetCtx.lineTo(p.x, p.y));
+    targetCtx.strokeStyle = overrideStroke || '#22c55e';
+    targetCtx.lineWidth = 2.4;
+    targetCtx.stroke();
+
+    // Crisp segmental divider ticks & annular/apical anchor markers
     if (innerScreenPts.length === 37) {
-      [6, 12, 18, 24, 30].forEach(idx => {
+      [0, 6, 12, 18, 24, 30, 36].forEach(idx => {
         targetCtx.beginPath();
         targetCtx.moveTo(innerScreenPts[idx].x, innerScreenPts[idx].y);
         targetCtx.lineTo(outerScreenPts[idx].x, outerScreenPts[idx].y);
-        targetCtx.strokeStyle = 'rgba(255,255,255,0.85)';
-        targetCtx.lineWidth = 1.3;
+        targetCtx.strokeStyle = (idx === 0 || idx === 36) ? '#fbbf24' : 'rgba(255,255,255,0.9)';
+        targetCtx.lineWidth = (idx === 0 || idx === 36) ? 2.0 : 1.4;
         targetCtx.stroke();
       });
     }
@@ -3302,13 +3491,16 @@
         const thickMm = parseFloat(strainThickSelect.value) || shape.thickMm || 3.0;
         const scale = shape.cmPerPixel || getActiveDistScale();
         const thickPx = scale ? ((thickMm / 10) / scale) : 10;
-        drawMyocardialBandOnCtx(
+        const prog = shape.progress != null ? shape.progress : (shape.phase === 'es' ? 1.0 : 0.0);
+        drawTomTecStrainBandOnCtx(
           ctx,
           shape.pts,
           thickPx,
-          shape.color || '#38bdf8',
-          shape.fillColor || 'rgba(56,189,248,0.22)',
-          mode === 'adjust' && shape.tag === activeFocusTag
+          prog,
+          shape.segStrains || null,
+          mode === 'adjust' && shape.tag === activeFocusTag,
+          shape.subType === 'strain_tracked' ? null : (shape.color || '#38bdf8'),
+          shape.subType === 'strain_tracked' ? null : (shape.fillColor || 'rgba(56,189,248,0.22)')
         );
         return;
       }
@@ -3349,7 +3541,7 @@
           const thickPx = scale ? ((thickMm / 10) / scale) : 10;
           const col = mode.endsWith('_ed') ? '#38bdf8' : '#4ade80';
           const fill = mode.endsWith('_ed') ? 'rgba(56,189,248,0.22)' : 'rgba(74,222,128,0.22)';
-          drawMyocardialBandOnCtx(ctx, previewCurve, thickPx, col, fill, false);
+          drawTomTecStrainBandOnCtx(ctx, previewCurve, thickPx, mode.endsWith('_es') ? 1.0 : 0.0, null, false, col, fill);
         }
         pts.forEach((p, idx) => {
           ctx.fillStyle = (idx === pts.length - 1) ? '#22c55e' : '#f59e0b';
