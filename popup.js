@@ -1,10 +1,3 @@
-(function toggleEchoHUD() {
-  const existing = document.getElementById('echomeasure-hud-root');
-  if (existing) {
-    existing.remove();
-    return;
-  }
-
   const container = document.createElement('div');
   container.id = 'echomeasure-hud-root';
   container.innerHTML = `
