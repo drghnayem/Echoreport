@@ -7,206 +7,382 @@
 
   const container = document.createElement('div');
   container.id = 'echomeasure-hud-root';
-  container.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:999999;pointer-events:none;background:transparent;';
-
   container.innerHTML = `
-    <!-- Draggable Floating Panel -->
-    <div id="hudPanel" style="position:absolute;top:20px;left:20px;width:435px;max-width:94vw;max-height:92vh;background:rgba(15,23,42,0.98);border:1px solid #334155;border-radius:10px;padding:14px;color:#f8fafc;pointer-events:auto;font-family:sans-serif;box-shadow:0 12px 30px rgba(0,0,0,0.7);z-index:1000000;user-select:none;overflow-y:auto;">
-      <div id="panelHeader" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;border-bottom:1px solid #334155;padding-bottom:8px;cursor:move;touch-action:none;">
-        <strong style="color:#38bdf8;font-size:13px;">🫀 EchoMeasure Pro HUD</strong>
-        <div style="display:flex;gap:6px;align-items:center;">
-          <button id="toggleAutoPlayOsimis" style="background:#065f46;border:1px solid #34d399;color:#ecfdf5;padding:4px 8px;border-radius:5px;cursor:pointer;font-size:10px;font-weight:bold;display:none;" title="Toggle Continuous Auto-Play Loop in Osimis">▶ Auto-Play: ON</button>
-          <button id="minimizeHud" style="background:#334155;border:1px solid #64748b;color:white;padding:4px 10px;border-radius:5px;cursor:pointer;font-size:12px;font-weight:bold;" title="Minimize / Restore Panel">− Min</button>
-          <button id="closeHud" style="background:#ef4444;border:none;color:white;padding:4px 9px;border-radius:5px;cursor:pointer;font-size:11px;font-weight:bold;" title="Close HUD">✕</button>
+    <style>
+      #echomeasure-hud-root {
+        position: fixed; inset: 0; width: 100vw; height: 100vh;
+        z-index: 999999; pointer-events: none; background: transparent;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #hudPanel {
+        position: absolute; top: 20px; left: 20px; width: 376px; max-width: 94vw; max-height: 90vh;
+        background: rgba(22, 24, 29, 0.86);
+        backdrop-filter: blur(24px) saturate(180%);
+        -webkit-backdrop-filter: blur(24px) saturate(180%);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 16px;
+        padding: 12px;
+        color: #f5f5f7;
+        pointer-events: auto;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        z-index: 1000000;
+        user-select: none;
+        overflow-y: auto;
+        transition: width 0.2s ease;
+      }
+      #hudPanel::-webkit-scrollbar { width: 5px; }
+      #hudPanel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: 99px; }
+      .em-header {
+        display: flex; justify-content: space-between; align-items: center;
+        padding-bottom: 10px; margin-bottom: 10px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+        cursor: move; touch-action: none;
+      }
+      .em-title {
+        display: flex; align-items: center; gap: 7px;
+        font-size: 13px; font-weight: 600; letter-spacing: -0.01em; color: #f5f5f7;
+      }
+      .em-dot-brand {
+        width: 8px; height: 8px; border-radius: 50%;
+        background: linear-gradient(135deg, #ff375f, #0a84ff);
+        box-shadow: 0 0 8px rgba(10, 132, 255, 0.6);
+      }
+      .em-win-btns { display: flex; gap: 6px; align-items: center; }
+      .em-pill-btn {
+        background: rgba(255, 255, 255, 0.09);
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        color: #f5f5f7; padding: 4px 9px; border-radius: 99px;
+        font-size: 11px; font-weight: 500; cursor: pointer;
+        transition: background 0.15s ease, transform 0.1s ease;
+      }
+      .em-pill-btn:hover { background: rgba(255, 255, 255, 0.16); }
+      .em-pill-btn:active { transform: scale(0.97); }
+      .em-pill-btn.danger { background: rgba(255, 69, 58, 0.18); border-color: rgba(255, 69, 58, 0.35); color: #ff6961; }
+      .em-pill-btn.danger:hover { background: rgba(255, 69, 58, 0.3); }
+      .em-pill-btn.green { background: rgba(48, 209, 88, 0.18); border-color: rgba(48, 209, 88, 0.38); color: #30d158; }
+
+      .em-quick-row {
+        display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 10px;
+      }
+      .em-quick-btn {
+        background: rgba(255, 255, 255, 0.07);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        color: #e5e5ea; padding: 7px 6px; border-radius: 10px;
+        font-size: 11px; font-weight: 600; cursor: pointer; text-align: center;
+        transition: all 0.15s ease;
+      }
+      .em-quick-btn:hover { background: rgba(255, 255, 255, 0.13); }
+      .em-quick-btn.active-pan { background: rgba(255, 69, 58, 0.22); border-color: rgba(255, 69, 58, 0.55); color: #ff6961; }
+      .em-quick-btn.active-move { background: rgba(255, 159, 10, 0.24); border-color: rgba(255, 159, 10, 0.6); color: #ffd60a; }
+      .em-quick-btn.primary { background: rgba(10, 132, 255, 0.22); border-color: rgba(10, 132, 255, 0.48); color: #64d2ff; }
+
+      .em-seg-tabs {
+        display: grid; grid-template-columns: repeat(3, 1fr);
+        background: rgba(0, 0, 0, 0.35); padding: 3px; border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.08); margin-bottom: 10px;
+      }
+      .em-seg-tab {
+        background: transparent; border: none; color: #98989d;
+        padding: 6px 4px; border-radius: 7px; font-size: 11px; font-weight: 600;
+        cursor: pointer; transition: all 0.18s ease;
+      }
+      .em-seg-tab.active {
+        background: rgba(255, 255, 255, 0.15); color: #ffffff;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      }
+
+      .em-card {
+        background: rgba(255, 255, 255, 0.045);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 12px; padding: 8px; margin-bottom: 8px;
+      }
+      .em-card-label {
+        display: flex; justify-content: space-between; align-items: center;
+        font-size: 10px; font-weight: 600; letter-spacing: 0.04em;
+        text-transform: uppercase; color: #8e8e93; margin-bottom: 6px; padding: 0 2px;
+      }
+      .em-row {
+        display: flex; align-items: center; gap: 5px;
+        padding: 4px 5px; border-radius: 8px;
+        background: rgba(255, 255, 255, 0.035);
+        margin-bottom: 4px;
+      }
+      .em-row:last-child { margin-bottom: 0; }
+      .em-row-title {
+        flex: 1; background: transparent; border: none; color: #f5f5f7;
+        text-align: left; font-size: 11.5px; font-weight: 500; cursor: pointer; padding: 2px 3px;
+      }
+      .em-btn {
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.11);
+        color: #f5f5f7; padding: 4px 8px; border-radius: 7px;
+        font-size: 10.5px; font-weight: 500; cursor: pointer;
+        transition: all 0.15s ease;
+      }
+      .em-btn:hover { background: rgba(255, 255, 255, 0.15); }
+      .em-btn.active {
+        background: #0a84ff !important; border-color: #64d2ff !important;
+        color: #ffffff !important; font-weight: 600 !important;
+        box-shadow: 0 0 10px rgba(10, 132, 255, 0.4);
+      }
+      .em-btn.track {
+        background: linear-gradient(135deg, #30d158, #248a3d);
+        border: none; color: #ffffff; font-weight: 600;
+      }
+      .em-btn.track:hover { filter: brightness(1.08); }
+      .em-btn.x {
+        background: transparent; border: none; color: #8e8e93;
+        padding: 3px 6px; font-size: 13px; font-weight: 600;
+      }
+      .em-btn.x:hover { color: #ff453a; background: rgba(255, 69, 58, 0.14); }
+      .em-btn.full { width: 100%; padding: 7px 10px; font-size: 11.5px; font-weight: 600; border-radius: 9px; }
+      .em-btn.bullseye {
+        background: linear-gradient(135deg, #ff375f, #c81e45);
+        border: none; color: #ffffff;
+        box-shadow: 0 4px 14px rgba(255, 55, 95, 0.32);
+      }
+      .em-btn.finish {
+        background: linear-gradient(135deg, #30d158, #1f9d45);
+        border: none; color: #fff; margin-bottom: 8px;
+        box-shadow: 0 4px 14px rgba(48, 209, 88, 0.35);
+      }
+      .em-btn.stop-loop {
+        background: linear-gradient(135deg, #ff453a, #c92a2a);
+        border: none; color: #fff; margin-bottom: 8px;
+      }
+      .em-select {
+        background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #f5f5f7; border-radius: 6px; font-size: 10.5px; padding: 2px 6px; cursor: pointer; outline: none;
+      }
+      .em-select option { background: #1c1c1e; color: #f5f5f7; }
+      .em-chips {
+        display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
+      }
+      .em-output {
+        padding: 9px 10px; background: rgba(0, 0, 0, 0.38);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        border-radius: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 10.8px; color: #e5e5ea; min-height: 68px; line-height: 1.45;
+        user-select: text; margin-top: 6px;
+      }
+      .em-footer-actions {
+        display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-top: 7px;
+      }
+      .em-tab-pane { display: none; }
+      .em-tab-pane.active { display: block; }
+      #hudCanvas {
+        position: absolute; inset: 0; width: 100vw; height: 100vh;
+        pointer-events: none; cursor: default; z-index: 999999; touch-action: none;
+      }
+    </style>
+
+    <!-- Floating Apple-Style Glass HUD -->
+    <div id="hudPanel">
+      <div id="panelHeader" class="em-header">
+        <div class="em-title">
+          <span class="em-dot-brand"></span>
+          <span>EchoMeasure Pro</span>
+        </div>
+        <div class="em-win-btns">
+          <button id="toggleAutoPlayOsimis" class="em-pill-btn green" style="display:none;" title="Toggle Osimis Continuous Auto-Play">▶ Auto</button>
+          <button id="minimizeHud" class="em-pill-btn" title="Minimize / Restore">–</button>
+          <button id="closeHud" class="em-pill-btn danger" title="Close HUD">✕</button>
         </div>
       </div>
 
       <div id="panelBody">
-        <!-- Summary Report Button -->
-        <button id="btnSummaryReport" style="width:100%;background:#0284c7;border:1px solid #38bdf8;color:white;padding:7px;border-radius:5px;cursor:pointer;font-size:11px;font-weight:bold;margin-bottom:8px;">📋 View Measurements Summary Report</button>
+        <!-- Quick Global Controls -->
+        <div class="em-quick-row">
+          <button id="btnOff" class="em-quick-btn tool-btn active-pan">Pan / Scroll</button>
+          <button id="btnAdjustDots" class="em-quick-btn tool-btn">Move Dots</button>
+          <button id="btnSummaryReport" class="em-quick-btn primary">Report</button>
+        </div>
 
-        <div style="display:flex;flex-direction:column;gap:5px;">
-          <button id="btnOff" class="tool-btn" style="background:#7f1d1d;border:1px solid #fca5a5;color:#fca5a5;padding:6px;border-radius:4px;text-align:left;cursor:pointer;font-size:11px;font-weight:bold;">🔴 Disable Tools / Pan PACS (Scroll Study)</button>
-          <button id="btnAdjustDots" class="tool-btn" style="background:#1e293b;border:1px solid #f59e0b;color:#fde68a;padding:6px;border-radius:4px;text-align:left;cursor:pointer;font-size:11px;font-weight:bold;">Move</button>
+        <!-- Contextual Action Banners -->
+        <button id="btnStopStrainLoop" class="em-btn full stop-loop" style="display:none;">⏹ Stop Strain Cine Loop</button>
+        <button id="btnFinishTrace" class="em-btn full finish" style="display:none;">✓ Finish Trace</button>
 
-          <!-- Stop Strain Loop Button -->
-          <button id="btnStopStrainLoop" style="display:none;width:100%;background:#b91c1c;border:1px solid #fca5a5;color:#ffffff;padding:7px;border-radius:5px;text-align:center;cursor:pointer;font-size:11px;font-weight:bold;">⏹ Stop Strain Cine Loop</button>
+        <!-- Single-Parameter Focus Selector (Move Mode Only) -->
+        <div id="adjustFocusBar" class="em-card" style="display:none;border-color:rgba(255,159,10,0.45);">
+          <div class="em-card-label" style="color:#ffd60a;">Select Contour to Adjust</div>
+          <div id="adjustFocusChips" class="em-chips"></div>
+        </div>
 
-          <!-- Mobile / Touch Polygon Finish Button -->
-          <button id="btnFinishTrace" style="display:none;width:100%;background:#15803d;border:1px solid #4ade80;color:#ffffff;padding:8px;border-radius:5px;text-align:center;cursor:pointer;font-size:12px;font-weight:bold;box-shadow:0 4px 12px rgba(21,128,61,0.45);">✅ Finish Trace</button>
+        <!-- Segmented Control Navigation -->
+        <div class="em-seg-tabs">
+          <button class="em-seg-tab active" data-tab="strain">Strain</button>
+          <button class="em-seg-tab" data-tab="measure">Measure</button>
+          <button class="em-seg-tab" data-tab="calib">Calibration</button>
+        </div>
 
-          <!-- Single-Parameter Focus Selector -->
-          <div id="adjustFocusBar" style="display:none;background:#0f172a;border:1px solid #f59e0b;border-radius:5px;padding:6px;gap:4px;flex-wrap:wrap;">
-            <span style="width:100%;font-size:10px;color:#fbbf24;font-weight:bold;margin-bottom:2px;">Pick parameter to adjust dots (1 contour at a time):</span>
+        <!-- TAB 1: STRAIN -->
+        <div id="tab-strain" class="em-tab-pane active">
+          <div class="em-card">
+            <div class="em-card-label">
+              <span>LV Longitudinal Strain (Endo)</span>
+              <div style="display:flex;align-items:center;gap:4px;">
+                <span style="text-transform:none;font-weight:500;">ROI</span>
+                <select id="strainThickSelect" class="em-select">
+                  <option value="2">2 mm</option>
+                  <option value="3" selected>3 mm</option>
+                  <option value="4">4 mm</option>
+                  <option value="5">5 mm</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="em-row">
+              <button id="lblStrain4c" class="em-row-title">A4C</button>
+              <button id="btnStrain4cEd" class="em-btn tool-btn">ED</button>
+              <button id="btnStrain4cEs" class="em-btn tool-btn">ES</button>
+              <button id="btnStrain4cTrack" class="em-btn track">Track</button>
+              <button id="btnClearStrain4c" class="em-btn x" title="Clear A4C">×</button>
+            </div>
+
+            <div class="em-row">
+              <button id="lblStrain2c" class="em-row-title">A2C</button>
+              <button id="btnStrain2cEd" class="em-btn tool-btn">ED</button>
+              <button id="btnStrain2cEs" class="em-btn tool-btn">ES</button>
+              <button id="btnStrain2cTrack" class="em-btn track">Track</button>
+              <button id="btnClearStrain2c" class="em-btn x" title="Clear A2C">×</button>
+            </div>
+
+            <div class="em-row">
+              <button id="lblStrain3c" class="em-row-title">A3C</button>
+              <button id="btnStrain3cEd" class="em-btn tool-btn">ED</button>
+              <button id="btnStrain3cEs" class="em-btn tool-btn">ES</button>
+              <button id="btnStrain3cTrack" class="em-btn track">Track</button>
+              <button id="btnClearStrain3c" class="em-btn x" title="Clear A3C">×</button>
+            </div>
           </div>
 
-          <!-- UPPER GROUP: CALIBRATION ONLY -->
-          <div style="margin-top:2px;border-top:1px dashed #334155;padding-top:6px;display:flex;flex-direction:column;gap:4px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span style="font-size:10px;color:#38bdf8;font-weight:bold;">CALIBRATION (AUTO-SYNCED ON SCROLL):</span>
-              <span id="liveAutoCalibBadge" style="font-size:10px;color:#34d399;font-weight:bold;">⚡ Live Auto-Sync: Ready</span>
+          <button id="btnOpenBullseye" class="em-btn full bullseye">18-Segment Bull's-Eye & GLS</button>
+        </div>
+
+        <!-- TAB 2: MEASUREMENTS -->
+        <div id="tab-measure" class="em-tab-pane">
+          <div class="em-card">
+            <div class="em-card-label"><span>2D & Volumes (20-Disk / Area-Len)</span></div>
+
+            <div class="em-row">
+              <button id="btnLine" class="em-row-title tool-btn" style="border-radius:6px;">Line Distance</button>
+              <button id="btnClearLine" class="em-btn x" title="Clear Lines">×</button>
             </div>
 
-            <button id="btnAutoCalib" style="width:100%;background:#065f46;border:1px solid #34d399;color:#ecfdf5;padding:6px;border-radius:4px;text-align:left;cursor:pointer;font-size:11px;font-weight:bold;">⚡ Show / Refresh Calibration Bars on Image</button>
-
-            <div style="display:flex;gap:4px;">
-              <button id="btnCalib" class="tool-btn" style="flex:1;background:#1e293b;border:1px solid #475569;color:#f8fafc;padding:5px;border-radius:4px;text-align:left;cursor:pointer;font-size:11px;">1. + Add Distance Calib (Default 3 cm)</button>
-              <button id="btnClearCalib" style="background:#7f1d1d;border:none;color:#fca5a5;padding:5px 8px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:bold;" title="Clear All Distance Calibrations">×</button>
+            <div class="em-row">
+              <button id="lblAtrial" class="em-row-title">Atrial Vol</button>
+              <button id="btnAtrialArea" class="em-btn tool-btn">Area</button>
+              <button id="btnAtrialLen" class="em-btn tool-btn">Len</button>
+              <button id="btnClearAtrial" class="em-btn x" title="Clear Atrial">×</button>
             </div>
 
-            <div style="display:flex;gap:4px;">
-              <button id="btnVtiCalib" class="tool-btn" style="flex:1;background:#1e293b;border:1px solid #475569;color:#f8fafc;padding:5px;border-radius:4px;text-align:left;cursor:pointer;font-size:11px;">1b. + Add Velocity Y-Axis Calib</button>
-              <button id="btnClearVcalib" style="background:#7f1d1d;border:none;color:#fca5a5;padding:5px 8px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:bold;" title="Clear All Velocity Calibrations">×</button>
+            <div class="em-row">
+              <button id="lblEdv4" class="em-row-title">EDV 4C</button>
+              <button id="btnEdv4Area" class="em-btn tool-btn">Area</button>
+              <button id="btnEdv4Len" class="em-btn tool-btn">Len</button>
+              <button id="btnClearEdv4" class="em-btn x" title="Clear EDV 4C">×</button>
             </div>
 
-            <div style="display:flex;gap:4px;">
-              <button id="btnTimeCalib" class="tool-btn" style="flex:1;background:#1e293b;border:1px solid #475569;color:#f8fafc;padding:5px;border-radius:4px;text-align:left;cursor:pointer;font-size:11px;">1c. + Add Time X-Axis Calib</button>
-              <button id="btnClearTcalib" style="background:#7f1d1d;border:none;color:#fca5a5;padding:5px 8px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:bold;" title="Clear All Time Calibrations">×</button>
+            <div class="em-row">
+              <button id="lblEsv4" class="em-row-title">ESV 4C</button>
+              <button id="btnEsv4Area" class="em-btn tool-btn">Area</button>
+              <button id="btnEsv4Len" class="em-btn tool-btn">Len</button>
+              <button id="btnClearEsv4" class="em-btn x" title="Clear ESV 4C">×</button>
             </div>
 
-            <!-- Saved Calibrations Chips -->
-            <div id="calibChipsBox" style="background:#0f172a;border:1px solid #334155;border-radius:4px;padding:5px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">
-              <span style="font-size:10px;color:#94a3b8;">Saved Calibs: Auto-detecting from PACS...</span>
+            <div class="em-row">
+              <button id="lblEdv2" class="em-row-title">EDV 2C</button>
+              <button id="btnEdv2Area" class="em-btn tool-btn">Area</button>
+              <button id="btnEdv2Len" class="em-btn tool-btn">Len</button>
+              <button id="btnClearEdv2" class="em-btn x" title="Clear EDV 2C">×</button>
+            </div>
+
+            <div class="em-row">
+              <button id="lblEsv2" class="em-row-title">ESV 2C</button>
+              <button id="btnEsv2Area" class="em-btn tool-btn">Area</button>
+              <button id="btnEsv2Len" class="em-btn tool-btn">Len</button>
+              <button id="btnClearEsv2" class="em-btn x" title="Clear ESV 2C">×</button>
             </div>
           </div>
 
-          <!-- LOWER GROUP: 1. LINE DISTANCE -> 2. ATRIAL VOLUME -> 3. DOPPLER MEASURES -> 4. LV MEASURES -->
-          <div style="margin-top:4px;border-top:1px dashed #334155;padding-top:6px;display:flex;flex-direction:column;gap:5px;">
-            <span style="font-size:10px;color:#38bdf8;font-weight:bold;">MEASUREMENTS:</span>
+          <div class="em-card">
+            <div class="em-card-label"><span>Doppler Hemodynamics</span></div>
 
-            <!-- 1. Line Distance Measurement + Clear X -->
-            <div style="display:flex;gap:4px;">
-              <button id="btnLine" class="tool-btn" style="flex:1;background:#1e293b;border:1px solid #475569;color:#f8fafc;padding:6px;border-radius:4px;text-align:left;cursor:pointer;font-size:11px;">Line Distance Measurement (Multiple Allowed)</button>
-              <button id="btnClearLine" style="background:#7f1d1d;border:none;color:#fca5a5;padding:5px 8px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:bold;" title="Clear All Line Measurements">×</button>
+            <div class="em-row">
+              <button id="btnPht" class="em-row-title tool-btn" style="border-radius:6px;">Pressure Half-Time (PHT)</button>
+              <button id="btnClearPht" class="em-btn x" title="Clear PHT">×</button>
             </div>
 
-            <!-- 2. Atrial Volume -->
-            <div style="display:flex;gap:4px;align-items:center;background:#1e293b;border:1px solid #475569;border-radius:4px;padding:3px 5px;">
-              <button id="lblAtrial" style="flex:1;background:transparent;border:none;color:#f8fafc;text-align:left;cursor:pointer;font-size:11px;padding:2px;">Atrial Volume</button>
-              <button id="btnAtrialArea" class="tool-btn" style="background:#0f172a;border:1px solid #475569;color:#e2e8f0;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:10px;">Area</button>
-              <button id="btnAtrialLen" class="tool-btn" style="background:#0f172a;border:1px solid #475569;color:#e2e8f0;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:10px;">Length</button>
-              <button id="btnClearAtrial" style="background:#7f1d1d;border:none;color:#fca5a5;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:11px;font-weight:bold;" title="Clear Atrial">×</button>
+            <div class="em-row">
+              <button id="btnVti" class="em-row-title tool-btn" style="border-radius:6px;">Doppler VTI Trace</button>
+              <button id="btnClearVti" class="em-btn x" title="Clear VTI">×</button>
             </div>
 
-            <!-- 3. Doppler Measures -->
-            <span style="font-size:10px;color:#38bdf8;font-weight:bold;margin-top:2px;">DOPPLER MEASURES:</span>
-
-            <div style="display:flex;gap:4px;">
-              <button id="btnPht" class="tool-btn" style="flex:1;background:#1e293b;border:1px solid #475569;color:#f8fafc;padding:6px;border-radius:4px;text-align:left;cursor:pointer;font-size:11px;">Pressure Half-Time (2 Lines: Vmax➔X, then Slope)</button>
-              <button id="btnClearPht" style="background:#7f1d1d;border:none;color:#fca5a5;padding:5px 8px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:bold;" title="Clear PHT">×</button>
-            </div>
-
-            <div style="display:flex;gap:4px;">
-              <button id="btnVti" class="tool-btn" style="flex:1;background:#1e293b;border:1px solid #475569;color:#f8fafc;padding:6px;border-radius:4px;text-align:left;cursor:pointer;font-size:11px;">Doppler VTI Trace</button>
-              <button id="btnClearVti" style="background:#7f1d1d;border:none;color:#fca5a5;padding:5px 8px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:bold;" title="Clear VTI">×</button>
-            </div>
-
-            <div style="display:flex;gap:4px;">
-              <button id="btnVmax" class="tool-btn" style="flex:1;background:#1e293b;border:1px solid #475569;color:#f8fafc;padding:6px;border-radius:4px;text-align:left;cursor:pointer;font-size:11px;">Vmax & Peak Gradient</button>
-              <button id="btnClearVmax" style="background:#7f1d1d;border:none;color:#fca5a5;padding:5px 8px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:bold;" title="Clear Vmax">×</button>
-            </div>
-
-            <!-- 4. LV Measures -->
-            <span style="font-size:10px;color:#38bdf8;font-weight:bold;margin-top:2px;">LV MEASURES (20-DISK & AREA-LENGTH):</span>
-
-            <div style="display:flex;gap:4px;align-items:center;background:#1e293b;border:1px solid #475569;border-radius:4px;padding:3px 5px;">
-              <button id="lblEdv4" style="flex:1;background:transparent;border:none;color:#f8fafc;text-align:left;cursor:pointer;font-size:11px;padding:2px;">EDV 4C</button>
-              <button id="btnEdv4Area" class="tool-btn" style="background:#0f172a;border:1px solid #475569;color:#e2e8f0;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:10px;">Area</button>
-              <button id="btnEdv4Len" class="tool-btn" style="background:#0f172a;border:1px solid #475569;color:#e2e8f0;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:10px;">Length</button>
-              <button id="btnClearEdv4" style="background:#7f1d1d;border:none;color:#fca5a5;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:11px;font-weight:bold;" title="Clear EDV 4C">×</button>
-            </div>
-
-            <div style="display:flex;gap:4px;align-items:center;background:#1e293b;border:1px solid #475569;border-radius:4px;padding:3px 5px;">
-              <button id="lblEsv4" style="flex:1;background:transparent;border:none;color:#f8fafc;text-align:left;cursor:pointer;font-size:11px;padding:2px;">ESV 4C</button>
-              <button id="btnEsv4Area" class="tool-btn" style="background:#0f172a;border:1px solid #475569;color:#e2e8f0;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:10px;">Area</button>
-              <button id="btnEsv4Len" class="tool-btn" style="background:#0f172a;border:1px solid #475569;color:#e2e8f0;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:10px;">Length</button>
-              <button id="btnClearEsv4" style="background:#7f1d1d;border:none;color:#fca5a5;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:11px;font-weight:bold;" title="Clear ESV 4C">×</button>
-            </div>
-
-            <div style="display:flex;gap:4px;align-items:center;background:#1e293b;border:1px solid #475569;border-radius:4px;padding:3px 5px;">
-              <button id="lblEdv2" style="flex:1;background:transparent;border:none;color:#f8fafc;text-align:left;cursor:pointer;font-size:11px;padding:2px;">EDV 2C</button>
-              <button id="btnEdv2Area" class="tool-btn" style="background:#0f172a;border:1px solid #475569;color:#e2e8f0;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:10px;">Area</button>
-              <button id="btnEdv2Len" class="tool-btn" style="background:#0f172a;border:1px solid #475569;color:#e2e8f0;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:10px;">Length</button>
-              <button id="btnClearEdv2" style="background:#7f1d1d;border:none;color:#fca5a5;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:11px;font-weight:bold;" title="Clear EDV 2C">×</button>
-            </div>
-
-            <div style="display:flex;gap:4px;align-items:center;background:#1e293b;border:1px solid #475569;border-radius:4px;padding:3px 5px;">
-              <button id="lblEsv2" style="flex:1;background:transparent;border:none;color:#f8fafc;text-align:left;cursor:pointer;font-size:11px;padding:2px;">ESV 2C</button>
-              <button id="btnEsv2Area" class="tool-btn" style="background:#0f172a;border:1px solid #475569;color:#e2e8f0;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:10px;">Area</button>
-              <button id="btnEsv2Len" class="tool-btn" style="background:#0f172a;border:1px solid #475569;color:#e2e8f0;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:10px;">Length</button>
-              <button id="btnClearEsv2" style="background:#7f1d1d;border:none;color:#fca5a5;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:11px;font-weight:bold;" title="Clear ESV 2C">×</button>
+            <div class="em-row">
+              <button id="btnVmax" class="em-row-title tool-btn" style="border-radius:6px;">Vmax & Peak Gradient</button>
+              <button id="btnClearVmax" class="em-btn x" title="Clear Vmax">×</button>
             </div>
           </div>
         </div>
 
-        <!-- Recorded Measurements Icons Bar + Delete Selected Button -->
-        <div style="margin-top:8px;background:#0f172a;border:1px solid #334155;border-radius:5px;padding:6px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-            <span style="font-size:10px;color:#38bdf8;font-weight:bold;">MEASUREMENT ITEMS (CLICK TO SELECT):</span>
-            <button id="btnDeleteSelectedItem" style="background:#991b1b;border:1px solid #f87171;color:#fecaca;padding:2px 7px;border-radius:4px;cursor:pointer;font-size:10px;font-weight:bold;">🗑️ Delete Selected</button>
-          </div>
-          <div id="measItemsBar" style="display:flex;flex-wrap:wrap;gap:4px;">
-            <span style="font-size:10px;color:#94a3b8;">No items yet</span>
-          </div>
-        </div>
+        <!-- TAB 3: CALIBRATION -->
+        <div id="tab-calib" class="em-tab-pane">
+          <div class="em-card">
+            <div class="em-card-label">
+              <span>DICOM Auto-Sync</span>
+              <span id="liveAutoCalibBadge" style="color:#30d158;text-transform:none;">Ready</span>
+            </div>
 
-        <div style="display:flex;gap:4px;margin-top:8px;">
-          <button id="btnUndo" style="flex:1;background:#334155;border:1px solid #64748b;color:#f8fafc;padding:6px;border-radius:4px;cursor:pointer;font-size:10px;">↩ Undo</button>
-          <button id="btnClearMeas" style="flex:1;background:#7f1d1d;border:none;color:#fca5a5;padding:6px;border-radius:4px;cursor:pointer;font-size:10px;" title="Clear Measurements Only">Clear Meas</button>
-          <button id="btnClear" style="flex:1;background:#7f1d1d;border:none;color:#fca5a5;padding:6px;border-radius:4px;cursor:pointer;font-size:10px;" title="Clear All Including Calibration">Clear All</button>
-        </div>
+            <button id="btnAutoCalib" class="em-btn full" style="background:rgba(48,209,88,0.16);border-color:rgba(48,209,88,0.38);color:#30d158;margin-bottom:6px;">
+              Show / Refresh DICOM Scale Bars
+            </button>
 
-        <div id="hudOutput" style="margin-top:8px;padding:8px;background:#020617;border-radius:4px;font-family:monospace;font-size:11px;color:#38bdf8;min-height:95px;line-height:1.4;user-select:text;">Mode: Ready. Calibration syncs automatically as you scroll!</div>
+            <div class="em-row">
+              <button id="btnCalib" class="em-row-title tool-btn" style="border-radius:6px;">+ Distance Override (3 cm)</button>
+              <button id="btnClearCalib" class="em-btn x" title="Clear Distance Override">×</button>
+            </div>
 
-        <!-- LV LONGITUDINAL STRAIN (PLACED AT BOTTOM BELOW SUMMARY & OUTPUT) -->
-        <div style="margin-top:10px;border-top:1px dashed #475569;padding-top:8px;display:flex;flex-direction:column;gap:4px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:10px;color:#f43f5e;font-weight:bold;">🍩 LV LONGITUDINAL STRAIN (2D STE + EF):</span>
-            <div style="display:flex;align-items:center;gap:4px;">
-              <span style="font-size:10px;color:#94a3b8;">Band:</span>
-              <select id="strainThickSelect" style="background:#1e293b;border:1px solid #475569;color:#f8fafc;border-radius:3px;font-size:10px;padding:1px 4px;cursor:pointer;">
-                <option value="2">2 mm</option>
-                <option value="3" selected>3 mm</option>
-                <option value="4">4 mm</option>
-                <option value="5">5 mm</option>
-              </select>
+            <div class="em-row">
+              <button id="btnVtiCalib" class="em-row-title tool-btn" style="border-radius:6px;">+ Velocity Y-Axis Override</button>
+              <button id="btnClearVcalib" class="em-btn x" title="Clear Velocity Override">×</button>
+            </div>
+
+            <div class="em-row">
+              <button id="btnTimeCalib" class="em-row-title tool-btn" style="border-radius:6px;">+ Time X-Axis Override</button>
+              <button id="btnClearTcalib" class="em-btn x" title="Clear Time Override">×</button>
+            </div>
+
+            <div id="calibChipsBox" class="em-chips" style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.08);">
+              <span style="font-size:10px;color:#8e8e93;">Detecting DICOM calibration...</span>
             </div>
           </div>
+        </div>
 
-          <!-- A4C Strain Row -->
-          <div style="display:flex;gap:3px;align-items:center;background:#1e293b;border:1px solid #475569;border-radius:4px;padding:3px 5px;">
-            <button id="lblStrain4c" style="flex:1;background:transparent;border:none;color:#f8fafc;text-align:left;cursor:pointer;font-size:11px;padding:2px;">A4C GLS</button>
-            <button id="btnStrain4cEd" class="tool-btn" style="background:#0f172a;border:1px solid #38bdf8;color:#7dd3fc;padding:3px 6px;border-radius:3px;cursor:pointer;font-size:10px;">ED</button>
-            <button id="btnStrain4cEs" class="tool-btn" style="background:#0f172a;border:1px solid #4ade80;color:#86efac;padding:3px 6px;border-radius:3px;cursor:pointer;font-size:10px;">ES</button>
-            <button id="btnStrain4cTrack" style="background:#15803d;border:none;color:#ffffff;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:10px;font-weight:bold;" title="Run Continuous Loop Speckle Tracking">⚡ Track</button>
-            <button id="btnClearStrain4c" style="background:#7f1d1d;border:none;color:#fca5a5;padding:3px 6px;border-radius:3px;cursor:pointer;font-size:11px;font-weight:bold;" title="Clear A4C Strain">×</button>
+        <!-- Recorded Measurements Tray -->
+        <div class="em-card" style="margin-top:8px;margin-bottom:0;">
+          <div class="em-card-label">
+            <span>Recorded Items</span>
+            <button id="btnDeleteSelectedItem" class="em-pill-btn danger" style="padding:2px 7px;font-size:10px;">Delete</button>
           </div>
-
-          <!-- A2C Strain Row -->
-          <div style="display:flex;gap:3px;align-items:center;background:#1e293b;border:1px solid #475569;border-radius:4px;padding:3px 5px;">
-            <button id="lblStrain2c" style="flex:1;background:transparent;border:none;color:#f8fafc;text-align:left;cursor:pointer;font-size:11px;padding:2px;">A2C GLS</button>
-            <button id="btnStrain2cEd" class="tool-btn" style="background:#0f172a;border:1px solid #38bdf8;color:#7dd3fc;padding:3px 6px;border-radius:3px;cursor:pointer;font-size:10px;">ED</button>
-            <button id="btnStrain2cEs" class="tool-btn" style="background:#0f172a;border:1px solid #4ade80;color:#86efac;padding:3px 6px;border-radius:3px;cursor:pointer;font-size:10px;">ES</button>
-            <button id="btnStrain2cTrack" style="background:#15803d;border:none;color:#ffffff;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:10px;font-weight:bold;" title="Run Continuous Loop Speckle Tracking">⚡ Track</button>
-            <button id="btnClearStrain2c" style="background:#7f1d1d;border:none;color:#fca5a5;padding:3px 6px;border-radius:3px;cursor:pointer;font-size:11px;font-weight:bold;" title="Clear A2C Strain">×</button>
+          <div id="measItemsBar" class="em-chips">
+            <span style="font-size:10px;color:#8e8e93;">No items yet</span>
           </div>
+        </div>
 
-          <!-- A3C Strain Row -->
-          <div style="display:flex;gap:3px;align-items:center;background:#1e293b;border:1px solid #475569;border-radius:4px;padding:3px 5px;">
-            <button id="lblStrain3c" style="flex:1;background:transparent;border:none;color:#f8fafc;text-align:left;cursor:pointer;font-size:11px;padding:2px;">A3C GLS</button>
-            <button id="btnStrain3cEd" class="tool-btn" style="background:#0f172a;border:1px solid #38bdf8;color:#7dd3fc;padding:3px 6px;border-radius:3px;cursor:pointer;font-size:10px;">ED</button>
-            <button id="btnStrain3cEs" class="tool-btn" style="background:#0f172a;border:1px solid #4ade80;color:#86efac;padding:3px 6px;border-radius:3px;cursor:pointer;font-size:10px;">ES</button>
-            <button id="btnStrain3cTrack" style="background:#15803d;border:none;color:#ffffff;padding:3px 7px;border-radius:3px;cursor:pointer;font-size:10px;font-weight:bold;" title="Run Continuous Loop Speckle Tracking">⚡ Track</button>
-            <button id="btnClearStrain3c" style="background:#7f1d1d;border:none;color:#fca5a5;padding:3px 6px;border-radius:3px;cursor:pointer;font-size:11px;font-weight:bold;" title="Clear A3C Strain">×</button>
-          </div>
+        <!-- Live Console Output -->
+        <div id="hudOutput" class="em-output">Ready. Calibration syncs automatically as you scroll.</div>
 
-          <button id="btnOpenBullseye" style="width:100%;background:#9f1239;border:1px solid #fb7185;color:#fff1f2;padding:6px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:bold;">🍩 View 18-Segment Bullseye, GLS & Simpson EF</button>
+        <!-- Footer Controls -->
+        <div class="em-footer-actions">
+          <button id="btnUndo" class="em-btn">↩ Undo</button>
+          <button id="btnClearMeas" class="em-btn" style="color:#ff9f0a;">Clear Meas</button>
+          <button id="btnClear" class="em-btn" style="color:#ff6961;">Clear All</button>
         </div>
       </div>
     </div>
 
-    <!-- Drawing Canvas -->
-    <canvas id="hudCanvas" style="position:absolute;top:0;left:0;width:100vw;height:100vh;pointer-events:none;cursor:default;z-index:999999;touch-action:none;"></canvas>
+    <canvas id="hudCanvas"></canvas>
   `;
 
   document.body.appendChild(container);
@@ -219,17 +395,30 @@
   const finishTraceBtn = document.getElementById('btnFinishTrace');
   const stopStrainLoopBtn = document.getElementById('btnStopStrainLoop');
   const adjustFocusBar = document.getElementById('adjustFocusBar');
+  const adjustFocusChips = document.getElementById('adjustFocusChips');
   const calibChipsBox = document.getElementById('calibChipsBox');
   const liveAutoCalibBadge = document.getElementById('liveAutoCalibBadge');
   const measItemsBar = document.getElementById('measItemsBar');
   const strainThickSelect = document.getElementById('strainThickSelect');
   let isMinimized = false;
 
+  // Segmented Tab Switching
+  const tabBtns = hudPanel.querySelectorAll('.em-seg-tab');
+  const tabPanes = hudPanel.querySelectorAll('.em-tab-pane');
+  tabBtns.forEach(tb => {
+    tb.onclick = (e) => {
+      e.stopPropagation();
+      const target = tb.dataset.tab;
+      tabBtns.forEach(b => b.classList.toggle('active', b === tb));
+      tabPanes.forEach(p => p.classList.toggle('active', p.id === `tab-${target}`));
+    };
+  });
+
   let activeLoopTimer = null;
   let activeLoopState = null;
 
   // =========================================================================
-  // 1. OSIMIS NATIVE PLAY / PAUSE AUTO-PLAY CONTROLLER (vm.play() / vm.pause())
+  // 1. OSIMIS NATIVE PLAY / PAUSE AUTO-PLAY CONTROLLER
   // =========================================================================
   const isOsimisPage = window.location.pathname.includes('osimis-viewer');
   let autoPlayOsimisEnabled = isOsimisPage;
@@ -243,9 +432,7 @@
   }
 
   function clickOsimisPlay() {
-    if (!autoPlayOsimisEnabled || !isOsimisPage) return;
-    if (activeLoopTimer) return;
-
+    if (!autoPlayOsimisEnabled || !isOsimisPage || activeLoopTimer) return;
     const ctxObj = getActiveCornerstoneContext();
     if (!ctxObj || ctxObj.engine !== 'osimis') return;
 
@@ -256,23 +443,17 @@
     const frameSlider = document.querySelector('input[type="range"], .wv-cine-slider, .timeline-slider');
     const maxFrames = frameSlider ? Number(frameSlider.max || 0) : 0;
     const isMultiFrame = maxFrames > 1 || /:\d+$/.test(rawId);
-    if (!isMultiFrame) return;
+    if (!isMultiFrame || lastAutoPlayedSeriesUuid === instanceUuid) return;
 
-    if (lastAutoPlayedSeriesUuid === instanceUuid) return;
     lastAutoPlayedSeriesUuid = instanceUuid;
-
     const { playLabel } = getOsimisTimelineButtons();
-    if (playLabel && playLabel.offsetParent !== null) {
-      playLabel.click();
-    }
+    if (playLabel && playLabel.offsetParent !== null) playLabel.click();
   }
 
   function clickOsimisPause() {
     if (!isOsimisPage) return;
     const { pauseLabel } = getOsimisTimelineButtons();
-    if (pauseLabel && pauseLabel.offsetParent !== null) {
-      pauseLabel.click();
-    }
+    if (pauseLabel && pauseLabel.offsetParent !== null) pauseLabel.click();
   }
 
   function scheduleOsimisAutoPlay(delayMs = 340) {
@@ -287,17 +468,13 @@
       e.stopPropagation();
       autoPlayOsimisEnabled = !autoPlayOsimisEnabled;
       if (autoPlayOsimisEnabled) {
-        autoPlayBtn.textContent = '▶ Auto-Play: ON';
-        autoPlayBtn.style.background = '#065f46';
-        autoPlayBtn.style.borderColor = '#34d399';
-        autoPlayBtn.style.color = '#ecfdf5';
+        autoPlayBtn.textContent = '▶ Auto';
+        autoPlayBtn.classList.add('green');
         lastAutoPlayedSeriesUuid = null;
         scheduleOsimisAutoPlay(120);
       } else {
-        autoPlayBtn.textContent = '⏸ Auto-Play: OFF';
-        autoPlayBtn.style.background = '#334155';
-        autoPlayBtn.style.borderColor = '#64748b';
-        autoPlayBtn.style.color = '#cbd5e1';
+        autoPlayBtn.textContent = '⏸ Auto';
+        autoPlayBtn.classList.remove('green');
         clearTimeout(autoPlayCheckTimer);
         clickOsimisPause();
       }
@@ -307,23 +484,15 @@
   const onOsimisKeyNav = (e) => {
     if (!isOsimisPage) return;
     if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-
-    if (e.code === 'Space' || e.key === ' ') {
-      clearTimeout(autoPlayCheckTimer);
-      return;
-    }
-
-    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
-      if (autoPlayOsimisEnabled) {
-        lastAutoPlayedSeriesUuid = null;
-        scheduleOsimisAutoPlay(340);
-      }
+    if (e.code === 'Space' || e.key === ' ') { clearTimeout(autoPlayCheckTimer); return; }
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && autoPlayOsimisEnabled) {
+      lastAutoPlayedSeriesUuid = null;
+      scheduleOsimisAutoPlay(340);
     }
   };
 
   const onOsimisThumbClick = (e) => {
-    if (!autoPlayOsimisEnabled || !isOsimisPage) return;
-    if (hudPanel.contains(e.target)) return;
+    if (!autoPlayOsimisEnabled || !isOsimisPage || hudPanel.contains(e.target)) return;
     if (e.target.closest('.wvSerieslist__seriesItem, .wv-series-list, .series-thumbnail')) {
       lastAutoPlayedSeriesUuid = null;
       scheduleOsimisAutoPlay(340);
@@ -334,57 +503,36 @@
   document.addEventListener('click', onOsimisThumbClick, true);
 
   // =========================================================================
-  // 2. HANDS-FREE CONTINUOUS AUTO-CALIBRATION ENGINE (CACHED PER IMAGE)
+  // 2. HANDS-FREE CONTINUOUS AUTO-CALIBRATION ENGINE
   // =========================================================================
   const regionsCacheByUuid = new Map();
   let lastSyncedImageKey = null;
   let silentSyncTimer = null;
 
   let liveAutoCalib = {
-    distCmPerPx: null,
-    velCmSecPerPx: null,
-    velBaselineY: null,
-    timeSecPerPx: null,
-    imageKey: null
+    distCmPerPx: null, velCmSecPerPx: null, velBaselineY: null, timeSecPerPx: null, imageKey: null
   };
 
   function getActiveDistScale() {
-    const manualOrExplicit = getActiveCalib('dist');
-    if (manualOrExplicit && !String(manualOrExplicit.id).includes('_live_')) {
-      return manualOrExplicit.valuePerPx;
-    }
+    const manual = getActiveCalib('dist');
+    if (manual && !String(manual.id).includes('_live_')) return manual.valuePerPx;
     return liveAutoCalib.distCmPerPx || detectCurrentViewportDistScale();
   }
 
   function getActiveVelCalib() {
-    const manualOrExplicit = getActiveCalib('vel');
-    if (manualOrExplicit && !String(manualOrExplicit.id).includes('_live_')) {
-      return manualOrExplicit;
-    }
+    const manual = getActiveCalib('vel');
+    if (manual && !String(manual.id).includes('_live_')) return manual;
     if (liveAutoCalib.velCmSecPerPx != null) {
-      return {
-        id: 'vel_live_auto',
-        label: 'Auto Vel',
-        valuePerPx: liveAutoCalib.velCmSecPerPx,
-        baselineY: liveAutoCalib.velBaselineY,
-        color: '#e879f9'
-      };
+      return { id: 'vel_live_auto', label: 'Auto Vel', valuePerPx: liveAutoCalib.velCmSecPerPx, baselineY: liveAutoCalib.velBaselineY, color: '#bf5af2' };
     }
     return null;
   }
 
   function getActiveTimeCalib() {
-    const manualOrExplicit = getActiveCalib('time');
-    if (manualOrExplicit && !String(manualOrExplicit.id).includes('_live_')) {
-      return manualOrExplicit;
-    }
+    const manual = getActiveCalib('time');
+    if (manual && !String(manual.id).includes('_live_')) return manual;
     if (liveAutoCalib.timeSecPerPx != null) {
-      return {
-        id: 'time_live_auto',
-        label: 'Auto Time',
-        valuePerPx: liveAutoCalib.timeSecPerPx,
-        color: '#38bdf8'
-      };
+      return { id: 'time_live_auto', label: 'Auto Time', valuePerPx: liveAutoCalib.timeSecPerPx, color: '#64d2ff' };
     }
     return null;
   }
@@ -409,11 +557,7 @@
       regionsCacheByUuid.set(cacheKey, regions);
     }
 
-    let distCmPerPx = null;
-    let velCmSecPerPx = null;
-    let velBaselineY = null;
-    let timeSecPerPx = null;
-
+    let distCmPerPx = null, velCmSecPerPx = null, velBaselineY = null, timeSecPerPx = null;
     const region2D = regions.find(r =>
       Number(r.RegionDataType) === 1 ||
       (Number(r.PhysicalUnitsXDirection) === 3 && Number(r.PhysicalUnitsYDirection) === 3)
@@ -424,28 +568,21 @@
       const unitFactor = Number(region2D.PhysicalUnitsYDirection) === 4 ? 0.1 : 1.0;
       const cmPerImgPx = Math.abs(Number(region2D.PhysicalDeltaY)) * unitFactor;
       distCmPerPx = cmPerImgPx * imgPxPerCssPxY;
-
       const refX = (region2D.RegionLocationMaxX1 != null && !isNaN(region2D.RegionLocationMaxX1) ? Number(region2D.RegionLocationMaxX1) - 12 : cols - 40);
       const refYStart = (region2D.RegionLocationMinY0 != null && !isNaN(region2D.RegionLocationMinY0) ? Number(region2D.RegionLocationMinY0) + 30 : 80);
-      const imgPxFor3Cm = 3.0 / cmPerImgPx;
-      bar2D = [imgToScreen(refX, refYStart), imgToScreen(refX, refYStart + imgPxFor3Cm)];
+      bar2D = [imgToScreen(refX, refYStart), imgToScreen(refX, refYStart + 3.0 / cmPerImgPx)];
     } else if (Array.isArray(metaInstance.PixelSpacing) && metaInstance.PixelSpacing.length >= 2) {
       const cmPerImgPx = Number(metaInstance.PixelSpacing[0]) / 10.0;
       distCmPerPx = cmPerImgPx * imgPxPerCssPxY;
-      const refX = cols - 30;
-      const refYStart = 70;
-      const imgPxFor3Cm = 3.0 / cmPerImgPx;
-      bar2D = [imgToScreen(refX, refYStart), imgToScreen(refX, refYStart + imgPxFor3Cm)];
+      bar2D = [imgToScreen(cols - 30, 70), imgToScreen(cols - 30, 70 + 3.0 / cmPerImgPx)];
     }
 
     const regionDoppler = regions.find(r =>
-      Number(r.RegionDataType) === 3 ||
-      Number(r.RegionSpatialFormat) === 3 ||
+      Number(r.RegionDataType) === 3 || Number(r.RegionSpatialFormat) === 3 ||
       (Number(r.PhysicalUnitsXDirection) === 4 && (Number(r.PhysicalUnitsYDirection) === 7 || Number(r.PhysicalUnitsYDirection) === 8))
     );
 
-    let barVel = null;
-    let barTime = null;
+    let barVel = null, barTime = null;
     if (regionDoppler) {
       const minX = !isNaN(regionDoppler.RegionLocationMinX0) ? Number(regionDoppler.RegionLocationMinX0) : 50;
       const maxX = !isNaN(regionDoppler.RegionLocationMaxX1) ? Number(regionDoppler.RegionLocationMaxX1) : 900;
@@ -461,110 +598,71 @@
         const velUnitFactor = Number(regionDoppler.PhysicalUnitsYDirection) === 8 ? 100.0 : 1.0;
         const cmSecPerImgPx = Math.abs(Number(regionDoppler.PhysicalDeltaY)) * velUnitFactor;
         velCmSecPerPx = cmSecPerImgPx * imgPxPerCssPxY;
-
         const velDir = (drawRefImgY <= (minY + maxY) / 2) ? 1 : -1;
-        const imgPxFor100 = 100 / cmSecPerImgPx;
         barVel = [
           imgToScreen(minX + 18, drawRefImgY),
-          imgToScreen(minX + 18, Math.min(maxY - 5, Math.max(minY + 5, drawRefImgY + velDir * imgPxFor100)))
+          imgToScreen(minX + 18, Math.min(maxY - 5, Math.max(minY + 5, drawRefImgY + velDir * (100 / cmSecPerImgPx))))
         ];
       }
 
       if (regionDoppler.PhysicalDeltaX) {
         const secPerImgPx = Math.abs(Number(regionDoppler.PhysicalDeltaX));
         timeSecPerPx = secPerImgPx * imgPxPerCssPxX;
-
-        const imgPxFor1Sec = 1.0 / secPerImgPx;
         const barY = hasValidRefY0 ? rawRefY0 : (minY + 14);
-        barTime = [
-          imgToScreen(minX + 35, barY),
-          imgToScreen(Math.min(maxX - 10, minX + 35 + imgPxFor1Sec), barY)
-        ];
+        barTime = [imgToScreen(minX + 35, barY), imgToScreen(Math.min(maxX - 10, minX + 35 + 1.0 / secPerImgPx), barY)];
       }
     }
 
-    liveAutoCalib = {
-      distCmPerPx,
-      velCmSecPerPx,
-      velBaselineY,
-      timeSecPerPx,
-      imageKey: `${cacheKey}_${imgPxPerCssPxY.toFixed(4)}`
-    };
+    liveAutoCalib = { distCmPerPx, velCmSecPerPx, velBaselineY, timeSecPerPx, imageKey: `${cacheKey}_${imgPxPerCssPxY.toFixed(4)}` };
 
     const parts = [];
-    if (distCmPerPx) parts.push(`2D ${(distCmPerPx * 10).toFixed(3)} mm/px`);
-    if (velCmSecPerPx) parts.push(`Vel ${velCmSecPerPx.toFixed(2)} (cm/s)/px`);
-    if (timeSecPerPx) parts.push(`Time ${(timeSecPerPx * 1000).toFixed(2)} ms/px`);
+    if (distCmPerPx) parts.push(`${(distCmPerPx * 10).toFixed(2)} mm/px`);
+    if (velCmSecPerPx) parts.push(`${velCmSecPerPx.toFixed(1)} cm/s`);
+    if (timeSecPerPx) parts.push(`${(timeSecPerPx * 1000).toFixed(1)} ms`);
 
     if (liveAutoCalibBadge) {
-      liveAutoCalibBadge.textContent = parts.length > 0 ? `⚡ Synced: ${parts.join(' | ')}` : '⚡ Live Auto-Sync: Waiting for DICOM';
+      liveAutoCalibBadge.textContent = parts.length > 0 ? parts.join(' · ') : 'Standby';
     }
     renderCalibChips();
 
     if (drawBarsOnCanvas) {
       drawnShapes = drawnShapes.filter(s => !String(s.calibId || '').includes('_auto_'));
       const summaryLines = [];
-
       if (bar2D && distCmPerPx) {
-        const col = '#4ade80';
-        drawnShapes.push({
-          type: 'line', subType: 'calibration', tag: 'calib',
-          calibId: 'dcalib_auto_live', visible: true, pts: bar2D, color: col
-        });
-        summaryLines.push(`📏 <strong style="color:${col};">2D Scale</strong>: ${(distCmPerPx * 10).toFixed(4)} mm/px`);
+        drawnShapes.push({ type: 'line', subType: 'calibration', tag: 'calib', calibId: 'dcalib_auto_live', visible: true, pts: bar2D, color: '#30d158' });
+        summaryLines.push(`2D Scale: ${(distCmPerPx * 10).toFixed(4)} mm/px`);
       }
       if (barVel && velCmSecPerPx) {
-        const vCol = '#e879f9';
-        drawnShapes.push({
-          type: 'line', subType: 'vti_calib', tag: 'vcalib',
-          calibId: 'vcalib_auto_live', visible: true, pts: barVel, color: vCol
-        });
-        summaryLines.push(`🌊 <strong style="color:${vCol};">Velocity</strong>: ${velCmSecPerPx.toFixed(2)} (cm/s)/px`);
+        drawnShapes.push({ type: 'line', subType: 'vti_calib', tag: 'vcalib', calibId: 'vcalib_auto_live', visible: true, pts: barVel, color: '#bf5af2' });
+        summaryLines.push(`Velocity: ${velCmSecPerPx.toFixed(2)} (cm/s)/px`);
       }
       if (barTime && timeSecPerPx) {
-        const tCol = '#38bdf8';
-        drawnShapes.push({
-          type: 'line', subType: 'time_calib', tag: 'tcalib',
-          calibId: 'tcalib_auto_live', visible: true, pts: barTime, color: tCol
-        });
-        summaryLines.push(`⏱️ <strong style="color:${tCol};">Time</strong>: ${(timeSecPerPx * 1000).toFixed(2)} ms/px`);
+        drawnShapes.push({ type: 'line', subType: 'time_calib', tag: 'tcalib', calibId: 'tcalib_auto_live', visible: true, pts: barTime, color: '#64d2ff' });
+        summaryLines.push(`Time: ${(timeSecPerPx * 1000).toFixed(2)} ms/px`);
       }
-
       redrawCanvas();
-      if (summaryLines.length > 0) {
-        st(`⚡ <strong>Auto-Calibrated Active Image:</strong><br>${summaryLines.join('<br>')}`);
-      } else {
-        st("⚠️ No DICOM calibration tags found on this image. Use manual calibration buttons.");
-      }
+      st(summaryLines.length > 0 ? `<strong>Auto-Calibrated:</strong><br>${summaryLines.join('<br>')}` : "No DICOM calibration tags found. Use manual overrides.");
     }
-
     return distCmPerPx;
   }
 
   const onCornerstoneImageRendered = () => {
-    if (!document.getElementById('echomeasure-hud-root')) return;
-    if (activeLoopTimer) return;
+    if (!document.getElementById('echomeasure-hud-root') || activeLoopTimer) return;
     const ctxObj = getActiveCornerstoneContext();
     if (!ctxObj) return;
     const uuidMatch = String(ctxObj.imgId).match(/[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}/i);
     const key = `${uuidMatch ? uuidMatch[0] : ctxObj.imgId}_${ctxObj.imgPxPerCssPxY.toFixed(4)}`;
     if (key === lastSyncedImageKey) return;
     lastSyncedImageKey = key;
-
     clearTimeout(silentSyncTimer);
-    silentSyncTimer = setTimeout(() => {
-      syncLiveCalibrationForCurrentFrame(false);
-    }, 80);
+    silentSyncTimer = setTimeout(() => syncLiveCalibrationForCurrentFrame(false), 80);
   };
 
   document.addEventListener('cornerstoneimagerendered', onCornerstoneImageRendered, true);
   setTimeout(() => syncLiveCalibrationForCurrentFrame(false), 120);
 
   function stopStrainLoop() {
-    if (activeLoopTimer) {
-      clearInterval(activeLoopTimer);
-      activeLoopTimer = null;
-    }
+    if (activeLoopTimer) { clearInterval(activeLoopTimer); activeLoopTimer = null; }
     activeLoopState = null;
     stopStrainLoopBtn.style.display = 'none';
     redrawCanvas();
@@ -577,26 +675,18 @@
 
     const v = strainStore[viewKey];
     activeLoopState = {
-      viewKey,
-      frameList,
-      framesScreen,
+      viewKey, frameList, framesScreen,
       segCurves: v ? v.segCurves : null,
-      thickScreenPx,
-      idx: 0,
-      vp
+      thickScreenPx, idx: 0, vp
     };
     stopStrainLoopBtn.style.display = 'block';
     canvas.style.pointerEvents = 'none';
 
     activeLoopTimer = setInterval(() => {
-      if (!activeLoopState || !document.getElementById('echomeasure-hud-root')) {
-        stopStrainLoop();
-        return;
-      }
+      if (!activeLoopState || !document.getElementById('echomeasure-hud-root')) { stopStrainLoop(); return; }
       const { frameList: fList, framesScreen: fPts, segCurves, thickScreenPx: tPx, vp: viewport } = activeLoopState;
       const curIdx = activeLoopState.idx;
-      const maxIdx = Math.max(1, fList.length - 1);
-      const progress = curIdx / maxIdx; // 0 at ED -> 1 at ES
+      const progress = curIdx / Math.max(1, fList.length - 1);
       if (viewport && typeof viewport.setImageIdIndex === 'function') {
         viewport.setImageIdIndex(fList[curIdx]);
       }
@@ -604,32 +694,26 @@
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       drawTomTecStrainBandOnCtx(ctx, fPts[curIdx], tPx, progress, frameSegStrains, false);
       activeLoopState.idx = (curIdx + 1) % fList.length;
-    }, 45);
+    }, 48);
   }
 
   stopStrainLoopBtn.onclick = (e) => {
     e.stopPropagation();
     stopStrainLoop();
-    st("⏹ Strain cine loop stopped. Click <strong>Move</strong> to fine-tune ED/ES dots or <strong>🍩 View 18-Segment Bullseye</strong>.");
+    st("Cine loop stopped. Use <strong>Move Dots</strong> to adjust ED/ES or open the <strong>Bull's-Eye</strong>.");
   };
 
-  function isOpenStrainMode(m) {
-    return /^strain_(4c|2c|3c)_(ed|es)$/.test(m);
-  }
+  function isOpenStrainMode(m) { return /^strain_(4c|2c|3c)_(ed|es)$/.test(m); }
 
   function updateFinishTraceVisibility() {
     const isTraceMode = mode.endsWith('_area') || mode === 'vti' || isOpenStrainMode(mode);
-    if (isTraceMode && pts.length > 2) {
-      finishTraceBtn.style.display = 'block';
-    } else {
-      finishTraceBtn.style.display = 'none';
-    }
+    finishTraceBtn.style.display = (isTraceMode && pts.length > 2) ? 'block' : 'none';
   }
 
   function disableMeasurements() {
     stopStrainLoop();
     mode = 'off';
-    setActiveButton('btnOff', "Mode: Pan PACS. Calibration auto-syncs as you scroll images.");
+    setActiveButton('btnOff', "Pan mode active. Calibration syncs automatically.");
   }
 
   minimizeBtn.onclick = (e) => {
@@ -638,48 +722,26 @@
     if (isMinimized) {
       disableMeasurements();
       panelBody.style.display = 'none';
-      hudPanel.style.width = isOsimisPage ? '315px' : '230px';
-      minimizeBtn.innerText = '🗖 Max';
-      minimizeBtn.title = 'Restore Panel';
+      hudPanel.style.width = isOsimisPage ? '250px' : '195px';
+      minimizeBtn.innerText = '+';
     } else {
       panelBody.style.display = 'block';
-      hudPanel.style.width = '435px';
-      minimizeBtn.innerText = '− Min';
-      minimizeBtn.title = 'Minimize Panel';
+      hudPanel.style.width = '376px';
+      minimizeBtn.innerText = '–';
     }
   };
 
   let isDraggingPanel = false, startX, startY;
-
   panel.onmousedown = (e) => {
-    isDraggingPanel = true;
-    startX = e.clientX - hudPanel.offsetLeft;
-    startY = e.clientY - hudPanel.offsetTop;
-    e.stopPropagation();
+    if (e.target.tagName === 'BUTTON') return;
+    isDraggingPanel = true; startX = e.clientX - hudPanel.offsetLeft; startY = e.clientY - hudPanel.offsetTop; e.stopPropagation();
   };
-
   panel.addEventListener('touchstart', (e) => {
     if (e.target.tagName === 'BUTTON' || e.target.tagName === 'SELECT') return;
-    const touch = e.touches[0];
-    isDraggingPanel = true;
-    startX = touch.clientX - hudPanel.offsetLeft;
-    startY = touch.clientY - hudPanel.offsetTop;
-    e.stopPropagation();
+    const t = e.touches[0]; isDraggingPanel = true; startX = t.clientX - hudPanel.offsetLeft; startY = t.clientY - hudPanel.offsetTop; e.stopPropagation();
   }, { passive: true });
-
-  document.onmousemove = (e) => {
-    if (!isDraggingPanel) return;
-    hudPanel.style.left = (e.clientX - startX) + 'px';
-    hudPanel.style.top = (e.clientY - startY) + 'px';
-  };
-
-  document.addEventListener('touchmove', (e) => {
-    if (!isDraggingPanel) return;
-    const touch = e.touches[0];
-    hudPanel.style.left = (touch.clientX - startX) + 'px';
-    hudPanel.style.top = (touch.clientY - startY) + 'px';
-  }, { passive: true });
-
+  document.onmousemove = (e) => { if (!isDraggingPanel) return; hudPanel.style.left = (e.clientX - startX) + 'px'; hudPanel.style.top = (e.clientY - startY) + 'px'; };
+  document.addEventListener('touchmove', (e) => { if (!isDraggingPanel) return; const t = e.touches[0]; hudPanel.style.left = (t.clientX - startX) + 'px'; hudPanel.style.top = (t.clientY - startY) + 'px'; }, { passive: true });
   document.onmouseup = () => { isDraggingPanel = false; };
   document.addEventListener('touchend', () => { isDraggingPanel = false; });
 
@@ -689,79 +751,35 @@
   const ctx = canvas.getContext('2d');
 
   window.addEventListener('resize', () => {
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
+    canvas.width = window.innerWidth; canvas.height = window.innerHeight;
     if (!activeLoopTimer) redrawCanvas();
   });
 
-  const palette = ['#f59e0b', '#38bdf8', '#4ade80', '#e879f9', '#fb7185', '#a3e635', '#2dd4bf', '#fbbf24'];
+  const palette = ['#ff9f0a', '#64d2ff', '#30d158', '#bf5af2', '#ff375f', '#ffd60a', '#5ac8fa'];
   let colorCursor = 0;
-  function nextColor() {
-    const c = palette[colorCursor % palette.length];
-    colorCursor++;
-    return c;
-  }
+  function nextColor() { return palette[(colorCursor++) % palette.length]; }
 
   function createEmptyVolEntry() {
-    return {
-      area: null,
-      length: null,
-      volDisk: null,
-      volAreaLen: null,
-      disk: null,
-      hasAreaShape: false,
-      hasLenShape: false,
-      color: '#38bdf8'
-    };
+    return { area: null, length: null, volDisk: null, volAreaLen: null, disk: null, hasAreaShape: false, hasLenShape: false, color: '#64d2ff' };
   }
 
   function createEmptyStrainView(viewKey, title, segNames) {
     return {
-      viewKey,
-      title,
-      segNames,
-      edFrame: null,
-      esFrame: null,
-      edPtsScreen: null,
-      esPtsScreen: null,
-      edScaleCmPerPx: null,
-      esScaleCmPerPx: null,
-      trackedFramesScreen: null,
-      segPeakStrains: null,
-      segCurves: null,
-      glsPeak: null,
-      glsCurve: null,
-      thickMm: 3.0
+      viewKey, title, segNames, edFrame: null, esFrame: null,
+      edPtsScreen: null, esPtsScreen: null, edScaleCmPerPx: null, esScaleCmPerPx: null,
+      trackedFramesScreen: null, segPeakStrains: null, segCurves: null, glsPeak: null, glsCurve: null, thickMm: 3.0
     };
   }
 
-  let pts = [];
-  let mode = 'off';
-  let activeFocusTag = null;
-
-  let calibs = {
-    dist: [],
-    vel: [],
-    time: []
-  };
-  let activeCalibIds = {
-    dist: null,
-    vel: null,
-    time: null
-  };
-
-  let drawnShapes = [];
-  let measItems = [];
-  let selectedItemId = null;
-  let volHistory = [];
-
+  let pts = [], mode = 'off', activeFocusTag = null;
+  let calibs = { dist: [], vel: [], time: [] };
+  let activeCalibIds = { dist: null, vel: null, time: null };
+  let drawnShapes = [], measItems = [], selectedItemId = null, volHistory = [];
   let draggedPointInfo = null;
+
   let volStore = {
-    edv4: createEmptyVolEntry(),
-    edv2: createEmptyVolEntry(),
-    esv4: createEmptyVolEntry(),
-    esv2: createEmptyVolEntry(),
-    atrial: createEmptyVolEntry()
+    edv4: createEmptyVolEntry(), edv2: createEmptyVolEntry(),
+    esv4: createEmptyVolEntry(), esv2: createEmptyVolEntry(), atrial: createEmptyVolEntry()
   };
 
   let strainStore = {
@@ -770,9 +788,7 @@
     '3c': createEmptyStrainView('3c', 'A3C', ['Basal Inferolateral', 'Mid Inferolateral', 'Apical Lateral', 'Apical Anteroseptal', 'Mid Anteroseptal', 'Basal Anteroseptal'])
   };
 
-  let phtData = null;
-  let vtiData = null;
-  let vmaxData = null;
+  let phtData = null, vtiData = null, vmaxData = null;
 
   strainThickSelect.onchange = () => {
     const val = parseFloat(strainThickSelect.value) || 3.0;
@@ -781,9 +797,7 @@
       const v = strainStore[activeLoopState.viewKey];
       const sc = v?.edScaleCmPerPx || getActiveDistScale();
       activeLoopState.thickScreenPx = sc ? ((val / 10) / sc) : 10;
-    } else {
-      redrawCanvas();
-    }
+    } else redrawCanvas();
   };
 
   function getActiveCornerstoneContext() {
@@ -792,103 +806,64 @@
     const enabled = cs.getEnabledElements();
     if (!enabled || enabled.length === 0) return null;
 
-    let activeEntry = null;
-    let maxArea = 0;
+    let activeEntry = null, maxArea = 0;
     enabled.forEach(entry => {
       const el = entry.element || entry.viewport?.element;
       if (!el || el.offsetParent === null) return;
       const rect = el.getBoundingClientRect();
-      if (rect && rect.width * rect.height > maxArea) {
-        maxArea = rect.width * rect.height;
-        activeEntry = entry;
-      }
+      if (rect && rect.width * rect.height > maxArea) { maxArea = rect.width * rect.height; activeEntry = entry; }
     });
     if (!activeEntry) activeEntry = enabled[enabled.length - 1];
 
-    // BRANCH A: Osimis WebViewer / Legacy Cornerstone
+    // Osimis / Legacy Cornerstone
     if (activeEntry && activeEntry.image && activeEntry.viewport && typeof activeEntry.viewport.scale === 'number') {
       const el = activeEntry.element;
       const csCanvas = el.querySelector('canvas') || activeEntry.canvas;
       const vpRect = csCanvas ? csCanvas.getBoundingClientRect() : el.getBoundingClientRect();
-      const img = activeEntry.image;
-      const vp = activeEntry.viewport;
-
+      const img = activeEntry.image, vp = activeEntry.viewport;
       const cols = Number(img.columns) || Number(img.width) || 800;
       const rows = Number(img.rows) || Number(img.height) || 600;
 
       let cssPxPerImgPx = null;
       if (typeof cs.pixelToCanvas === 'function') {
         try {
-          const c0 = cs.pixelToCanvas(el, { x: 0, y: 0 });
-          const c100 = cs.pixelToCanvas(el, { x: 100, y: 0 });
-          if (c0 && c100 && !isNaN(c0.x) && !isNaN(c100.x)) {
-            cssPxPerImgPx = Math.abs(c100.x - c0.x) / 100;
-          }
+          const c0 = cs.pixelToCanvas(el, { x: 0, y: 0 }), c100 = cs.pixelToCanvas(el, { x: 100, y: 0 });
+          if (c0 && c100 && !isNaN(c0.x) && !isNaN(c100.x)) cssPxPerImgPx = Math.abs(c100.x - c0.x) / 100;
         } catch (_) {}
       }
-
       if (!cssPxPerImgPx || cssPxPerImgPx <= 0) {
-        const backingToCss = (csCanvas && csCanvas.width > 0 && vpRect.width > 0)
-          ? (vpRect.width / csCanvas.width)
-          : (1 / (window.devicePixelRatio || 1));
+        const backingToCss = (csCanvas && csCanvas.width > 0 && vpRect.width > 0) ? (vpRect.width / csCanvas.width) : (1 / (window.devicePixelRatio || 1));
         cssPxPerImgPx = Number(vp.scale) * backingToCss;
       }
 
-      const imgPxPerCssPxX = 1 / cssPxPerImgPx;
-      const imgPxPerCssPxY = 1 / cssPxPerImgPx;
-
-      const tx = Number(vp.translation?.x) || 0;
-      const ty = Number(vp.translation?.y) || 0;
+      const imgPxPerCssPxX = 1 / cssPxPerImgPx, imgPxPerCssPxY = 1 / cssPxPerImgPx;
+      const tx = Number(vp.translation?.x) || 0, ty = Number(vp.translation?.y) || 0;
       const originX = vpRect.left + vpRect.width / 2 + (tx - cols / 2) * cssPxPerImgPx;
       const originY = vpRect.top + vpRect.height / 2 + (ty - rows / 2) * cssPxPerImgPx;
 
       function imgToScreen(imgX, imgY) {
         if (typeof cs.pixelToCanvas === 'function') {
-          try {
-            const pt = cs.pixelToCanvas(el, { x: imgX, y: imgY });
-            if (pt && !isNaN(pt.x)) return { x: vpRect.left + pt.x, y: vpRect.top + pt.y };
-          } catch (_) {}
+          try { const pt = cs.pixelToCanvas(el, { x: imgX, y: imgY }); if (pt && !isNaN(pt.x)) return { x: vpRect.left + pt.x, y: vpRect.top + pt.y }; } catch (_) {}
         }
         return { x: originX + imgX * cssPxPerImgPx, y: originY + imgY * cssPxPerImgPx };
       }
-
       function screenToImg(sx, sy) {
         if (typeof cs.canvasToPixel === 'function') {
-          try {
-            const pt = cs.canvasToPixel(el, { x: sx - vpRect.left, y: sy - vpRect.top });
-            if (pt && !isNaN(pt.x)) return { x: pt.x, y: pt.y };
-          } catch (_) {}
+          try { const pt = cs.canvasToPixel(el, { x: sx - vpRect.left, y: sy - vpRect.top }); if (pt && !isNaN(pt.x)) return { x: pt.x, y: pt.y }; } catch (_) {}
         }
         return { x: (sx - originX) * imgPxPerCssPxX, y: (sy - originY) * imgPxPerCssPxY };
       }
 
       const rowSpacingMm = Number(img.rowPixelSpacing) || null;
       const colSpacingMm = Number(img.columnPixelSpacing) || rowSpacingMm;
-
       return {
-        engine: 'osimis',
-        cs,
-        el,
-        vp,
-        img,
-        imgId: img.imageId || '',
-        metaInstance: {
-          Columns: cols,
-          Rows: rows,
-          PixelSpacing: rowSpacingMm ? [rowSpacingMm, colSpacingMm] : null
-        },
-        regions: [],
-        vpRect,
-        cols,
-        rows,
-        imgPxPerCssPxX,
-        imgPxPerCssPxY,
-        imgToScreen,
-        screenToImg
+        engine: 'osimis', cs, el, vp, img, imgId: img.imageId || '',
+        metaInstance: { Columns: cols, Rows: rows, PixelSpacing: rowSpacingMm ? [rowSpacingMm, colSpacingMm] : null },
+        regions: [], vpRect, cols, rows, imgPxPerCssPxX, imgPxPerCssPxY, imgToScreen, screenToImg
       };
     }
 
-    // BRANCH B: OHIF Viewer / Cornerstone3D
+    // OHIF / Cornerstone3D
     const vp = activeEntry.viewport;
     if (!vp) return null;
     const imgId = typeof vp.getCurrentImageId === 'function' ? vp.getCurrentImageId() : vp.image?.imageId;
@@ -897,53 +872,34 @@
     const metaInstance = cs.metaData.get('instance', imgId) || {};
     const metaUs = cs.metaData.get('ultrasoundRegionModule', imgId) || {};
     const regions = metaInstance.SequenceOfUltrasoundRegions || metaInstance['00186011'] || metaUs.ultrasoundRegions || [];
-
     const vpEl = vp.element || document.querySelector('.cornerstone-canvas')?.parentElement;
     const csCanvas = vpEl ? (vpEl.querySelector('canvas.cornerstone-canvas') || vpEl.querySelector('canvas')) : document.querySelector('.cornerstone-canvas');
-    const vpRect = csCanvas
-      ? csCanvas.getBoundingClientRect()
-      : (vpEl ? vpEl.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
+    const vpRect = csCanvas ? csCanvas.getBoundingClientRect() : (vpEl ? vpEl.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
 
-    const cols = Number(metaInstance.Columns) || 800;
-    const rows = Number(metaInstance.Rows) || 600;
-
+    const cols = Number(metaInstance.Columns) || 800, rows = Number(metaInstance.Rows) || 600;
     const imgSpacing = vp.getImageData?.()?.imageData?.getSpacing?.();
-    const vtkSpacingX = Array.isArray(imgSpacing) && imgSpacing[0] > 0
-      ? Number(imgSpacing[0])
-      : (Array.isArray(metaInstance.PixelSpacing) && metaInstance.PixelSpacing[1] > 0 ? Number(metaInstance.PixelSpacing[1]) : 1.0);
-    const vtkSpacingY = Array.isArray(imgSpacing) && imgSpacing[1] > 0
-      ? Number(imgSpacing[1])
-      : (Array.isArray(metaInstance.PixelSpacing) && metaInstance.PixelSpacing[0] > 0 ? Number(metaInstance.PixelSpacing[0]) : 1.0);
+    const vtkSpacingX = Array.isArray(imgSpacing) && imgSpacing[0] > 0 ? Number(imgSpacing[0]) : (Array.isArray(metaInstance.PixelSpacing) && metaInstance.PixelSpacing[1] > 0 ? Number(metaInstance.PixelSpacing[1]) : 1.0);
+    const vtkSpacingY = Array.isArray(imgSpacing) && imgSpacing[1] > 0 ? Number(imgSpacing[1]) : (Array.isArray(metaInstance.PixelSpacing) && metaInstance.PixelSpacing[0] > 0 ? Number(metaInstance.PixelSpacing[0]) : 1.0);
 
-    let imgPxPerCssPxX = null;
-    let imgPxPerCssPxY = null;
-
+    let imgPxPerCssPxX = null, imgPxPerCssPxY = null;
     if (typeof vp.canvasToWorld === 'function') {
-      const cx = vpRect.width / 2;
-      const cy = vpRect.height / 2;
-      const wOrigin = vp.canvasToWorld([cx, cy]);
-      const wRight = vp.canvasToWorld([cx + 100, cy]);
-      const wDown = vp.canvasToWorld([cx, cy + 100]);
-
-      if (wOrigin && wRight && wDown) {
-        const worldMm100X = Math.hypot(wRight[0] - wOrigin[0], wRight[1] - wOrigin[1], wRight[2] - wOrigin[2]);
-        const worldMm100Y = Math.hypot(wDown[0] - wOrigin[0], wDown[1] - wOrigin[1], wDown[2] - wOrigin[2]);
-        imgPxPerCssPxX = (worldMm100X / 100) / vtkSpacingX;
-        imgPxPerCssPxY = (worldMm100Y / 100) / vtkSpacingY;
+      const cx = vpRect.width / 2, cy = vpRect.height / 2;
+      const wO = vp.canvasToWorld([cx, cy]), wR = vp.canvasToWorld([cx + 100, cy]), wD = vp.canvasToWorld([cx, cy + 100]);
+      if (wO && wR && wD) {
+        imgPxPerCssPxX = (Math.hypot(wR[0] - wO[0], wR[1] - wO[1], wR[2] - wO[2]) / 100) / vtkSpacingX;
+        imgPxPerCssPxY = (Math.hypot(wD[0] - wO[0], wD[1] - wO[1], wD[2] - wO[2]) / 100) / vtkSpacingY;
       }
     }
-
     if (!imgPxPerCssPxX || !imgPxPerCssPxY || imgPxPerCssPxX <= 0 || imgPxPerCssPxY <= 0) {
       const cam = typeof vp.getCamera === 'function' ? vp.getCamera() : null;
       if (cam && cam.parallelScale > 0 && vpRect.height > 0) {
-        const worldHeight = 2 * Number(cam.parallelScale);
-        imgPxPerCssPxY = (worldHeight / vpRect.height) / vtkSpacingY;
-        imgPxPerCssPxX = (worldHeight / vpRect.height) / vtkSpacingX;
+        const wh = 2 * Number(cam.parallelScale);
+        imgPxPerCssPxY = (wh / vpRect.height) / vtkSpacingY;
+        imgPxPerCssPxX = (wh / vpRect.height) / vtkSpacingX;
       } else {
         const zoom = (typeof vp.getZoom === 'function') ? Number(vp.getZoom()) : 1;
         const baseFit = Math.min(vpRect.width / cols, vpRect.height / rows) * (zoom > 0 ? zoom : 1);
-        imgPxPerCssPxX = 1 / baseFit;
-        imgPxPerCssPxY = 1 / baseFit;
+        imgPxPerCssPxX = 1 / baseFit; imgPxPerCssPxY = 1 / baseFit;
       }
     }
 
@@ -953,84 +909,53 @@
     function imgToScreen(imgX, imgY) {
       if (cs.utilities && typeof cs.utilities.imageToWorldCoords === 'function' && typeof vp.worldToCanvas === 'function') {
         try {
-          const worldPt = cs.utilities.imageToWorldCoords(imgId, [imgX, imgY]);
-          if (worldPt) {
-            const canvasPt = vp.worldToCanvas(worldPt);
-            if (canvasPt) {
-              return { x: vpRect.left + canvasPt[0], y: vpRect.top + canvasPt[1] };
-            }
-          }
+          const wPt = cs.utilities.imageToWorldCoords(imgId, [imgX, imgY]);
+          if (wPt) { const cPt = vp.worldToCanvas(wPt); if (cPt) return { x: vpRect.left + cPt[0], y: vpRect.top + cPt[1] }; }
         } catch (_) {}
       }
-      return {
-        x: originX + imgX / imgPxPerCssPxX,
-        y: originY + imgY / imgPxPerCssPxY
-      };
+      return { x: originX + imgX / imgPxPerCssPxX, y: originY + imgY / imgPxPerCssPxY };
     }
+    function screenToImg(sx, sy) { return { x: (sx - originX) * imgPxPerCssPxX, y: (sy - originY) * imgPxPerCssPxY }; }
 
-    function screenToImg(sx, sy) {
-      return {
-        x: (sx - originX) * imgPxPerCssPxX,
-        y: (sy - originY) * imgPxPerCssPxY
-      };
-    }
-
-    return {
-      engine: 'ohif',
-      cs, vp, imgId, metaInstance, regions, vpRect, cols, rows,
-      imgPxPerCssPxX, imgPxPerCssPxY, imgToScreen, screenToImg
-    };
+    return { engine: 'ohif', cs, vp, imgId, metaInstance, regions, vpRect, cols, rows, imgPxPerCssPxX, imgPxPerCssPxY, imgToScreen, screenToImg };
   }
 
   function normalizeUltrasoundRegions(rawSeq) {
     if (!Array.isArray(rawSeq)) return [];
     return rawSeq.map(r => {
-      const getVal = (name, hex) => {
-        if (r[name] != null) return r[name];
-        if (r[hex]?.Value && Array.isArray(r[hex].Value)) return r[hex].Value[0];
-        return r[hex];
-      };
+      const g = (name, hex) => r[name] != null ? r[name] : (r[hex]?.Value && Array.isArray(r[hex].Value) ? r[hex].Value[0] : r[hex]);
       return {
-        RegionSpatialFormat: Number(getVal('RegionSpatialFormat', '00186012')),
-        RegionDataType: Number(getVal('RegionDataType', '00186014')),
-        RegionLocationMinX0: Number(getVal('RegionLocationMinX0', '00186018')),
-        RegionLocationMinY0: Number(getVal('RegionLocationMinY0', '0018601A')),
-        RegionLocationMaxX1: Number(getVal('RegionLocationMaxX1', '0018601C')),
-        RegionLocationMaxY1: Number(getVal('RegionLocationMaxY1', '0018601E')),
-        ReferencePixelX0: getVal('ReferencePixelX0', '00186020') != null ? Number(getVal('ReferencePixelX0', '00186020')) : null,
-        ReferencePixelY0: getVal('ReferencePixelY0', '00186022') != null ? Number(getVal('ReferencePixelY0', '00186022')) : null,
-        PhysicalUnitsXDirection: Number(getVal('PhysicalUnitsXDirection', '00186024')),
-        PhysicalUnitsYDirection: Number(getVal('PhysicalUnitsYDirection', '00186026')),
-        PhysicalDeltaX: getVal('PhysicalDeltaX', '0018602C') != null ? Number(getVal('PhysicalDeltaX', '0018602C')) : null,
-        PhysicalDeltaY: getVal('PhysicalDeltaY', '0018602E') != null ? Number(getVal('PhysicalDeltaY', '0018602E')) : null
+        RegionSpatialFormat: Number(g('RegionSpatialFormat', '00186012')),
+        RegionDataType: Number(g('RegionDataType', '00186014')),
+        RegionLocationMinX0: Number(g('RegionLocationMinX0', '00186018')),
+        RegionLocationMinY0: Number(g('RegionLocationMinY0', '0018601A')),
+        RegionLocationMaxX1: Number(g('RegionLocationMaxX1', '0018601C')),
+        RegionLocationMaxY1: Number(g('RegionLocationMaxY1', '0018601E')),
+        ReferencePixelX0: g('ReferencePixelX0', '00186020') != null ? Number(g('ReferencePixelX0', '00186020')) : null,
+        ReferencePixelY0: g('ReferencePixelY0', '00186022') != null ? Number(g('ReferencePixelY0', '00186022')) : null,
+        PhysicalUnitsXDirection: Number(g('PhysicalUnitsXDirection', '00186024')),
+        PhysicalUnitsYDirection: Number(g('PhysicalUnitsYDirection', '00186026')),
+        PhysicalDeltaX: g('PhysicalDeltaX', '0018602C') != null ? Number(g('PhysicalDeltaX', '0018602C')) : null,
+        PhysicalDeltaY: g('PhysicalDeltaY', '0018602E') != null ? Number(g('PhysicalDeltaY', '0018602E')) : null
       };
     });
   }
 
   async function fetchOrthancUltrasoundRegions(imageId) {
     if (!imageId) return [];
-    const uuidMatch = String(imageId).match(/[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}/i);
-    if (!uuidMatch) return [];
-    const instanceUuid = uuidMatch[0];
-
+    const m = String(imageId).match(/[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}/i);
+    if (!m) return [];
+    const uuid = m[0];
     const appIdx = window.location.pathname.indexOf('/osimis-viewer/');
     const prefix = appIdx > 0 ? window.location.pathname.slice(0, appIdx) : (window.location.pathname.includes('/dicom/') ? '/dicom' : '');
-
-    const candidateUrls = [
-      `${prefix}/instances/${instanceUuid}/tags?simplify`,
-      `/dicom/instances/${instanceUuid}/tags?simplify`,
-      `/instances/${instanceUuid}/tags?simplify`,
-      `${prefix}/instances/${instanceUuid}/tags`
-    ];
-
-    for (const url of candidateUrls) {
+    const urls = [`${prefix}/instances/${uuid}/tags?simplify`, `/dicom/instances/${uuid}/tags?simplify`, `/instances/${uuid}/tags?simplify`, `${prefix}/instances/${uuid}/tags`];
+    for (const url of urls) {
       try {
         const resp = await fetch(url, { credentials: 'same-origin' });
         if (!resp.ok) continue;
         const tags = await resp.json();
-        const rawSeq = tags.SequenceOfUltrasoundRegions || tags['0018,6011']?.Value || tags['00186011']?.Value;
-        const normalized = normalizeUltrasoundRegions(rawSeq);
-        if (normalized.length > 0) return normalized;
+        const norm = normalizeUltrasoundRegions(tags.SequenceOfUltrasoundRegions || tags['0018,6011']?.Value || tags['00186011']?.Value);
+        if (norm.length > 0) return norm;
       } catch (_) {}
     }
     return [];
@@ -1040,237 +965,185 @@
     const ctxObj = getActiveCornerstoneContext();
     if (!ctxObj) return null;
     const { metaInstance, regions, imgPxPerCssPxY } = ctxObj;
-    const region2D = regions.find(r =>
-      Number(r.RegionDataType) === 1 ||
-      (Number(r.PhysicalUnitsXDirection) === 3 && Number(r.PhysicalUnitsYDirection) === 3)
-    );
-    if (region2D && region2D.PhysicalDeltaY) {
-      const unitFactor = Number(region2D.PhysicalUnitsYDirection) === 4 ? 0.1 : 1.0;
-      return Math.abs(Number(region2D.PhysicalDeltaY)) * unitFactor * imgPxPerCssPxY;
-    }
-    if (Array.isArray(metaInstance.PixelSpacing) && metaInstance.PixelSpacing.length >= 2) {
-      return (Number(metaInstance.PixelSpacing[0]) / 10.0) * imgPxPerCssPxY;
-    }
+    const r2d = regions.find(r => Number(r.RegionDataType) === 1 || (Number(r.PhysicalUnitsXDirection) === 3 && Number(r.PhysicalUnitsYDirection) === 3));
+    if (r2d && r2d.PhysicalDeltaY) return Math.abs(Number(r2d.PhysicalDeltaY)) * (Number(r2d.PhysicalUnitsYDirection) === 4 ? 0.1 : 1.0) * imgPxPerCssPxY;
+    if (Array.isArray(metaInstance.PixelSpacing) && metaInstance.PixelSpacing.length >= 2) return (Number(metaInstance.PixelSpacing[0]) / 10.0) * imgPxPerCssPxY;
     return null;
   }
 
-  document.getElementById('btnAutoCalib').onclick = (e) => {
-    e.stopPropagation();
-    syncLiveCalibrationForCurrentFrame(true);
-  };
+  document.getElementById('btnAutoCalib').onclick = (e) => { e.stopPropagation(); syncLiveCalibrationForCurrentFrame(true); };
 
   function getActiveCalib(kind) {
     const list = calibs[kind];
     if (!list || list.length === 0) return null;
-    const found = list.find(c => c.id === activeCalibIds[kind]);
-    return found || list[list.length - 1];
+    return list.find(c => c.id === activeCalibIds[kind]) || list[list.length - 1];
   }
 
   function renderCalibChips() {
-    const manualAll = [
-      ...calibs.dist.map(c => ({ ...c, kind: 'dist' })),
-      ...calibs.vel.map(c => ({ ...c, kind: 'vel' })),
-      ...calibs.time.map(c => ({ ...c, kind: 'time' }))
-    ];
-
+    const all = [...calibs.dist.map(c => ({ ...c, kind: 'dist' })), ...calibs.vel.map(c => ({ ...c, kind: 'vel' })), ...calibs.time.map(c => ({ ...c, kind: 'time' }))];
     calibChipsBox.innerHTML = '';
-
     const autoPill = document.createElement('span');
-    autoPill.style.cssText = 'display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:4px;font-size:10px;background:#064e3b;border:1px solid #34d399;color:#ecfdf5;';
-    autoPill.textContent = liveAutoCalib.distCmPerPx || liveAutoCalib.velCmSecPerPx
-      ? '⚡ Auto DICOM Active'
-      : '⚡ Auto DICOM Standby';
+    autoPill.style.cssText = 'padding:2px 7px;border-radius:99px;font-size:10px;background:rgba(48,209,88,0.16);border:1px solid rgba(48,209,88,0.4);color:#30d158;';
+    autoPill.textContent = (liveAutoCalib.distCmPerPx || liveAutoCalib.velCmSecPerPx) ? 'DICOM Auto Active' : 'DICOM Standby';
     calibChipsBox.appendChild(autoPill);
 
-    manualAll.forEach(c => {
-      const isSelected = activeCalibIds[c.kind] === c.id;
+    all.forEach(c => {
+      const sel = activeCalibIds[c.kind] === c.id;
       const chip = document.createElement('span');
-      chip.style.cssText = `display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:4px;font-size:10px;cursor:pointer;background:#1e293b;border:1.5px solid ${c.color};color:#f8fafc;box-shadow:${isSelected ? '0 0 6px ' + c.color : 'none'};`;
-      const dot = document.createElement('span');
-      dot.style.cssText = `width:8px;height:8px;border-radius:50%;background:${c.color};display:inline-block;`;
-      const txt = document.createElement('span');
-      txt.textContent = c.label;
-      txt.onclick = (e) => {
+      chip.style.cssText = `display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:99px;font-size:10px;cursor:pointer;background:rgba(255,255,255,0.08);border:1px solid ${c.color};color:#f5f5f7;${sel ? 'box-shadow:0 0 6px ' + c.color : ''}`;
+      const txt = document.createElement('span'); txt.textContent = c.label;
+      txt.onclick = (e) => { e.stopPropagation(); activeCalibIds[c.kind] = c.id; renderCalibChips(); st(`Active ${c.kind.toUpperCase()} override: <strong>${c.label}</strong>`); };
+      const del = document.createElement('span'); del.textContent = '×'; del.style.cssText = 'color:#ff6961;font-weight:700;cursor:pointer;padding-left:2px;';
+      del.onclick = (e) => {
         e.stopPropagation();
-        activeCalibIds[c.kind] = c.id;
-        renderCalibChips();
-        st(`🎨 Active Manual ${c.kind.toUpperCase()} Override: <strong style="color:${c.color};">${c.label}</strong>`);
-      };
-
-      const delBtn = document.createElement('span');
-      delBtn.textContent = '×';
-      delBtn.style.cssText = 'color:#fca5a5;font-weight:bold;cursor:pointer;padding-left:2px;';
-      delBtn.title = 'Delete Manual Override (Reverts to Auto DICOM)';
-      delBtn.onclick = (e) => {
-        e.stopPropagation();
-        calibs[c.kind] = calibs[c.kind].filter(item => item.id !== c.id);
+        calibs[c.kind] = calibs[c.kind].filter(i => i.id !== c.id);
         drawnShapes = drawnShapes.filter(s => s.calibId !== c.id);
-        if (activeCalibIds[c.kind] === c.id) {
-          activeCalibIds[c.kind] = calibs[c.kind].length > 0 ? calibs[c.kind][calibs[c.kind].length - 1].id : null;
-        }
-        renderCalibChips();
-        redrawCanvas();
-        st(`🗑️ Deleted manual override <strong>${c.label}</strong> (Auto DICOM active).`);
+        if (activeCalibIds[c.kind] === c.id) activeCalibIds[c.kind] = calibs[c.kind].length ? calibs[c.kind][calibs[c.kind].length - 1].id : null;
+        renderCalibChips(); redrawCanvas(); st(`Deleted override <strong>${c.label}</strong>.`);
       };
-
-      chip.appendChild(dot);
-      chip.appendChild(txt);
-      chip.appendChild(delBtn);
-      calibChipsBox.appendChild(chip);
+      chip.appendChild(txt); chip.appendChild(del); calibChipsBox.appendChild(chip);
     });
   }
 
   function renderMeasItemsBar() {
-    if (measItems.length === 0) {
-      measItemsBar.innerHTML = '<span style="font-size:10px;color:#94a3b8;">No items yet</span>';
-      return;
-    }
-
+    if (measItems.length === 0) { measItemsBar.innerHTML = '<span style="font-size:10px;color:#8e8e93;">No items yet</span>'; return; }
     measItemsBar.innerHTML = '';
     measItems.forEach(item => {
-      const isSel = item.id === selectedItemId;
+      const sel = item.id === selectedItemId;
       const chip = document.createElement('button');
-      chip.style.cssText = `display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:4px;font-size:10px;cursor:pointer;background:${isSel ? '#334155' : '#1e293b'};border:1.5px solid ${item.color};color:#f8fafc;font-weight:${isSel ? 'bold' : 'normal'};`;
-
-      const icon = document.createElement('span');
-      icon.style.cssText = `width:8px;height:8px;border-radius:2px;background:${item.color};display:inline-block;`;
-
-      const lbl = document.createElement('span');
-      lbl.textContent = item.label;
-
-      chip.appendChild(icon);
-      chip.appendChild(lbl);
-
-      chip.onclick = (e) => {
-        e.stopPropagation();
-        selectedItemId = item.id;
-        renderMeasItemsBar();
-        st(item.summaryHtml);
-      };
-
+      chip.style.cssText = `display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:99px;font-size:10px;cursor:pointer;background:${sel ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.06)'};border:1px solid ${sel ? item.color : 'rgba(255,255,255,0.12)'};color:#f5f5f7;font-weight:${sel ? '600' : '400'};`;
+      const dot = document.createElement('span'); dot.style.cssText = `width:6px;height:6px;border-radius:50%;background:${item.color};`;
+      const lbl = document.createElement('span'); lbl.textContent = item.label;
+      chip.appendChild(dot); chip.appendChild(lbl);
+      chip.onclick = (e) => { e.stopPropagation(); selectedItemId = item.id; renderMeasItemsBar(); st(item.summaryHtml); };
       measItemsBar.appendChild(chip);
     });
   }
 
-  function upsertMeasItem(itemObj) {
-    const idx = measItems.findIndex(m => m.id === itemObj.id);
-    if (idx >= 0) {
-      measItems[idx] = itemObj;
-    } else {
-      measItems.push(itemObj);
-    }
-    selectedItemId = itemObj.id;
+  function upsertMeasItem(obj) {
+    const idx = measItems.findIndex(m => m.id === obj.id);
+    if (idx >= 0) measItems[idx] = obj; else measItems.push(obj);
+    selectedItemId = obj.id;
     renderMeasItemsBar();
   }
 
   function removeMeasItemById(id) {
-    const target = measItems.find(m => m.id === id);
-    if (!target) return;
+    const t = measItems.find(m => m.id === id);
+    if (!t) return;
     measItems = measItems.filter(m => m.id !== id);
-    if (selectedItemId === id) {
-      selectedItemId = measItems.length > 0 ? measItems[measItems.length - 1].id : null;
-    }
-
-    if (target.kind === 'line') {
-      drawnShapes = drawnShapes.filter(s => s.itemId !== id);
-    } else if (target.kind === 'volume') {
-      drawnShapes = drawnShapes.filter(s => s.tag !== target.tag);
-      volHistory = volHistory.filter(h => h.tag !== target.tag);
-      if (volStore[target.tag]) {
-        volStore[target.tag] = createEmptyVolEntry();
-        updateVolumeLabel(target.tag);
-      }
-    } else if (target.kind === 'strain') {
-      clearStrainView(target.tag);
-      return;
-    } else if (target.kind === 'pht') {
-      drawnShapes = drawnShapes.filter(s => s.tag !== 'pht');
-      phtData = null;
-    } else if (target.kind === 'vti') {
-      drawnShapes = drawnShapes.filter(s => s.subType === 'vti' && s.itemId !== id);
-      if (!measItems.some(m => m.kind === 'vti')) {
-        vtiData = null;
-        document.getElementById('btnVti').innerText = 'Doppler VTI Trace';
-      }
-    } else if (target.kind === 'vmax') {
-      drawnShapes = drawnShapes.filter(s => s.subType === 'vmax' && s.itemId !== id);
-      if (!measItems.some(m => m.kind === 'vmax')) {
-        vmaxData = null;
-      }
-    }
-
+    if (selectedItemId === id) selectedItemId = measItems.length ? measItems[measItems.length - 1].id : null;
+    if (t.kind === 'line') drawnShapes = drawnShapes.filter(s => s.itemId !== id);
+    else if (t.kind === 'volume') {
+      drawnShapes = drawnShapes.filter(s => s.tag !== t.tag);
+      volHistory = volHistory.filter(h => h.tag !== t.tag);
+      if (volStore[t.tag]) { volStore[t.tag] = createEmptyVolEntry(); updateVolumeLabel(t.tag); }
+    } else if (t.kind === 'strain') { clearStrainView(t.tag); return; }
+    else if (t.kind === 'pht') { drawnShapes = drawnShapes.filter(s => s.tag !== 'pht'); phtData = null; }
+    else if (t.kind === 'vti') { drawnShapes = drawnShapes.filter(s => !(s.subType === 'vti' && s.itemId === id)); if (!measItems.some(m => m.kind === 'vti')) { vtiData = null; document.getElementById('btnVti').innerText = 'Doppler VTI Trace'; } }
+    else if (t.kind === 'vmax') { drawnShapes = drawnShapes.filter(s => !(s.subType === 'vmax' && s.itemId === id)); if (!measItems.some(m => m.kind === 'vmax')) vmaxData = null; }
     if (mode === 'adjust') renderFocusSelector();
-    renderMeasItemsBar();
-    redrawCanvas();
-    st(`🗑️ Deleted <strong>${target.label}</strong>.`);
+    renderMeasItemsBar(); redrawCanvas(); st(`Deleted <strong>${t.label}</strong>.`);
   }
 
   document.getElementById('btnDeleteSelectedItem').onclick = (e) => {
     e.stopPropagation();
-    if (!selectedItemId) {
-      st("⚠️ Select an item icon first, then press Delete Selected.");
-      return;
-    }
+    if (!selectedItemId) { st("Select a recorded item first."); return; }
     removeMeasItemById(selectedItemId);
   };
 
   const focusableTags = [
-    { tag: 'strain4c_ed', label: 'A4C ED' },
-    { tag: 'strain4c_es', label: 'A4C ES' },
-    { tag: 'strain2c_ed', label: 'A2C ED' },
-    { tag: 'strain2c_es', label: 'A2C ES' },
-    { tag: 'strain3c_ed', label: 'A3C ED' },
-    { tag: 'strain3c_es', label: 'A3C ES' },
-    { tag: 'line', label: 'Line' },
-    { tag: 'atrial', label: 'Atrial' },
-    { tag: 'pht', label: 'PHT' },
-    { tag: 'vti', label: 'VTI' },
-    { tag: 'vmax', label: 'Vmax' },
-    { tag: 'edv4', label: 'EDV 4C' },
-    { tag: 'esv4', label: 'ESV 4C' },
-    { tag: 'edv2', label: 'EDV 2C' },
-    { tag: 'esv2', label: 'ESV 2C' }
+    { tag: 'strain4c_ed', label: 'A4C ED' }, { tag: 'strain4c_es', label: 'A4C ES' },
+    { tag: 'strain2c_ed', label: 'A2C ED' }, { tag: 'strain2c_es', label: 'A2C ES' },
+    { tag: 'strain3c_ed', label: 'A3C ED' }, { tag: 'strain3c_es', label: 'A3C ES' },
+    { tag: 'line', label: 'Line' }, { tag: 'atrial', label: 'Atrial' },
+    { tag: 'pht', label: 'PHT' }, { tag: 'vti', label: 'VTI' }, { tag: 'vmax', label: 'Vmax' },
+    { tag: 'edv4', label: 'EDV 4C' }, { tag: 'esv4', label: 'ESV 4C' },
+    { tag: 'edv2', label: 'EDV 2C' }, { tag: 'esv2', label: 'ESV 2C' }
   ];
 
   function renderFocusSelector() {
-    adjustFocusBar.innerHTML = '<span style="width:100%;font-size:10px;color:#fbbf24;font-weight:bold;margin-bottom:2px;">Pick parameter to adjust dots (1 contour at a time):</span>';
-    focusableTags.forEach(({ tag, label }) => {
-      const hasShape = drawnShapes.some(s => s.tag === tag);
+    adjustFocusChips.innerHTML = '';
+    const existingTags = focusableTags.filter(f => drawnShapes.some(s => s.tag === f.tag));
+    const list = existingTags.length > 0 ? existingTags : focusableTags.slice(0, 6);
+    list.forEach(({ tag, label }) => {
       const btn = document.createElement('button');
-      const isSelected = activeFocusTag === tag;
-      btn.textContent = label + (hasShape ? '' : ' (—)');
-      btn.style.cssText = `padding:3px 7px;border-radius:4px;font-size:10px;cursor:pointer;border:1px solid ${isSelected ? '#fbbf24' : '#475569'};background:${isSelected ? '#b45309' : '#1e293b'};color:#ffffff;font-weight:${isSelected ? 'bold' : 'normal'};`;
+      const sel = activeFocusTag === tag;
+      btn.textContent = label;
+      btn.className = 'em-btn' + (sel ? ' active' : '');
       btn.onclick = (e) => {
         e.stopPropagation();
         activeFocusTag = tag;
         const stShape = drawnShapes.find(s => s.tag === tag && s.frameIndex != null);
         if (stShape) {
           const ctxObj = getActiveCornerstoneContext();
-          if (ctxObj && typeof ctxObj.vp.setImageIdIndex === 'function') {
-            ctxObj.vp.setImageIdIndex(stShape.frameIndex);
-          }
+          if (ctxObj && typeof ctxObj.vp.setImageIdIndex === 'function') ctxObj.vp.setImageIdIndex(stShape.frameIndex);
         }
-        applyFocusVisibility();
-        renderFocusSelector();
-        st(`🎯 Adjusting dots for <strong>${label}</strong> only. Drag any yellow dot, then click <strong>⚡ Track</strong>.`);
+        applyFocusVisibility(); renderFocusSelector();
+        st(`Adjusting <strong>${label}</strong>. Drag any handle, then click <strong>Track</strong>.`);
       };
-      adjustFocusBar.appendChild(btn);
+      adjustFocusChips.appendChild(btn);
     });
   }
 
   function applyFocusVisibility() {
     if (mode !== 'adjust') return;
-    drawnShapes.forEach(s => {
-      s.visible = activeFocusTag ? (s.tag === activeFocusTag) : false;
-    });
+    drawnShapes.forEach(s => { s.visible = activeFocusTag ? (s.tag === activeFocusTag) : false; });
     redrawCanvas();
   }
 
   // =========================================================================
-  // TOMTEC-STYLE PHYSIOLOGIC ENDOCARDIAL 2D SPECKLE-TRACKING ENGINE
+  // 3. CATMULL-ROM SPLINE, ANATOMICAL APEX SPLIT & TOMTEC SPECKLE TRACKER
   // =========================================================================
 
-  function resampleOpenCurve(points, n = 37) {
+  // Centripetal Catmull-Rom Spline: turns 5-10 user clicks into a silky biological curve
+  function catmullRomSpline(points, subdivisions = 14) {
+    if (!points || points.length < 2) return points ? points.map(p => ({ ...p })) : [];
+    if (points.length === 2) {
+      const out = [];
+      for (let i = 0; i <= subdivisions; i++) {
+        const t = i / subdivisions;
+        out.push({ x: points[0].x + (points[1].x - points[0].x) * t, y: points[0].y + (points[1].y - points[0].y) * t });
+      }
+      return out;
+    }
+
+    // Extrapolate phantom start/end points for clean tangent continuity at the mitral annuli
+    const ext = [
+      { x: 2 * points[0].x - points[1].x, y: 2 * points[0].y - points[1].y },
+      ...points,
+      { x: 2 * points[points.length - 1].x - points[points.length - 2].x, y: 2 * points[points.length - 1].y - points[points.length - 2].y }
+    ];
+
+    const alpha = 0.5; // Centripetal parameterization prevents cusps and self-intersections
+    const dense = [];
+
+    for (let i = 1; i < ext.length - 2; i++) {
+      const p0 = ext[i - 1], p1 = ext[i], p2 = ext[i + 1], p3 = ext[i + 2];
+      const d01 = Math.max(1e-3, Math.pow(Math.hypot(p1.x - p0.x, p1.y - p0.y), alpha));
+      const d12 = Math.max(1e-3, Math.pow(Math.hypot(p2.x - p1.x, p2.y - p1.y), alpha));
+      const d23 = Math.max(1e-3, Math.pow(Math.hypot(p3.x - p2.x, p3.y - p2.y), alpha));
+
+      const t0 = 0, t1 = d01, t2 = t1 + d12, t3 = t2 + d23;
+
+      for (let s = 0; s < subdivisions; s++) {
+        const t = t1 + (s / subdivisions) * (t2 - t1);
+        const lerp = (a, b, ta, tb) => {
+          const w = (t - ta) / Math.max(1e-5, tb - ta);
+          return { x: a.x + (b.x - a.x) * w, y: a.y + (b.y - a.y) * w };
+        };
+        const A1 = lerp(p0, p1, t0, t1);
+        const A2 = lerp(p1, p2, t1, t2);
+        const A3 = lerp(p2, p3, t2, t3);
+        const B1 = lerp(A1, A2, t0, t2);
+        const B2 = lerp(A2, A3, t1, t3);
+        dense.push(lerp(B1, B2, t1, t2));
+      }
+    }
+    dense.push({ ...points[points.length - 1] });
+    return dense;
+  }
+
+  function resamplePolylineUniform(points, n) {
     if (!points || points.length < 2) return points;
     const cum = [0];
     for (let i = 1; i < points.length; i++) {
@@ -1284,12 +1157,46 @@
       if (idx <= 0) { out.push({ ...points[0] }); continue; }
       const segLen = cum[idx] - cum[idx - 1] || 1;
       const t = (target - cum[idx - 1]) / segLen;
-      out.push({
-        x: points[idx - 1].x + (points[idx].x - points[idx - 1].x) * t,
-        y: points[idx - 1].y + (points[idx].y - points[idx - 1].y) * t
-      });
+      out.push({ x: points[idx - 1].x + (points[idx].x - points[idx - 1].x) * t, y: points[idx - 1].y + (points[idx].y - points[idx - 1].y) * t });
     }
     return out;
+  }
+
+  // True Anatomical Apex Split Resampling:
+  // Fits Catmull-Rom spline, detects true apex farthest from the mitral annular baseline,
+  // pins node 18 to the exact apex, and resamples Wall 1 (0..18) and Wall 2 (18..36) independently.
+  function buildAnatomicalEndoCurve(rawClicks) {
+    if (!rawClicks || rawClicks.length < 3) return resamplePolylineUniform(catmullRomSpline(rawClicks, 12), 37);
+    const dense = catmullRomSpline(rawClicks, 14);
+
+    // Cumulative arc length to restrict apex search to middle 25%-75% of curve
+    const cum = [0];
+    for (let i = 1; i < dense.length; i++) {
+      cum.push(cum[i - 1] + Math.hypot(dense[i].x - dense[i - 1].x, dense[i].y - dense[i - 1].y));
+    }
+    const totalLen = cum[cum.length - 1] || 1;
+
+    // Mitral annular baseline connecting click 0 and last click
+    const pA = dense[0], pB = dense[dense.length - 1];
+    const baseDx = pB.x - pA.x, baseDy = pB.y - pA.y;
+    const baseLen = Math.hypot(baseDx, baseDy) || 1;
+    const nx = -baseDy / baseLen, ny = baseDx / baseLen;
+    const midX = (pA.x + pB.x) / 2, midY = (pA.y + pB.y) / 2;
+
+    let bestApexIdx = Math.floor(dense.length / 2);
+    let maxScore = -Infinity;
+    for (let i = 1; i < dense.length - 1; i++) {
+      const frac = cum[i] / totalLen;
+      if (frac < 0.25 || frac > 0.75) continue;
+      const perpDist = Math.abs((dense[i].x - pA.x) * nx + (dense[i].y - pA.y) * ny);
+      const radialDist = Math.hypot(dense[i].x - midX, dense[i].y - midY);
+      const score = 0.75 * perpDist + 0.25 * radialDist;
+      if (score > maxScore) { maxScore = score; bestApexIdx = i; }
+    }
+
+    const wall1 = resamplePolylineUniform(dense.slice(0, bestApexIdx + 1), 19); // Nodes 0..18
+    const wall2 = resamplePolylineUniform(dense.slice(bestApexIdx), 19);        // Nodes 18..36
+    return [...wall1, ...wall2.slice(1)]; // Exact 37 nodes with node 18 locked on true anatomical apex
   }
 
   function getOutwardNormals(curve) {
@@ -1297,14 +1204,11 @@
     const cx = curve.reduce((s, p) => s + p.x, 0) / curve.length;
     const cy = curve.reduce((s, p) => s + p.y, 0) / curve.length;
     return curve.map((p, i) => {
-      const prev = curve[Math.max(0, i - 1)];
-      const next = curve[Math.min(curve.length - 1, i + 1)];
+      const prev = curve[Math.max(0, i - 1)], next = curve[Math.min(curve.length - 1, i + 1)];
       const tx = next.x - prev.x, ty = next.y - prev.y;
       const len = Math.hypot(tx, ty) || 1;
       let nx = -ty / len, ny = tx / len;
-      if ((p.x + nx * 5 - cx) ** 2 + (p.y + ny * 5 - cy) ** 2 < (p.x - cx) ** 2 + (p.y - cy) ** 2) {
-        nx = -nx; ny = -ny;
-      }
+      if ((p.x + nx * 5 - cx) ** 2 + (p.y + ny * 5 - cy) ** 2 < (p.x - cx) ** 2 + (p.y - cy) ** 2) { nx = -nx; ny = -ny; }
       return { nx, ny };
     });
   }
@@ -1313,19 +1217,13 @@
     let cur = curve.map(p => ({ ...p }));
     for (let pass = 0; pass < passes; pass++) {
       const normals = getOutwardNormals(cur);
-      const next = cur.map((p, i) => {
-        if (i === 0 || i === cur.length - 1) return { ...p };
+      cur = cur.map((p, i) => {
+        if (i === 0 || i === 18 || i === cur.length - 1) return { ...p };
         const avgX = 0.25 * cur[i - 1].x + 0.5 * p.x + 0.25 * cur[i + 1].x;
         const avgY = 0.25 * cur[i - 1].y + 0.5 * p.y + 0.25 * cur[i + 1].y;
-        const diffX = avgX - p.x;
-        const diffY = avgY - p.y;
-        const normalShift = diffX * normals[i].nx + diffY * normals[i].ny;
-        return {
-          x: p.x + normalShift * normals[i].nx,
-          y: p.y + normalShift * normals[i].ny
-        };
+        const shift = (avgX - p.x) * normals[i].nx + (avgY - p.y) * normals[i].ny;
+        return { x: p.x + shift * normals[i].nx, y: p.y + shift * normals[i].ny };
       });
-      cur = next;
     }
     return cur;
   }
@@ -1333,7 +1231,7 @@
   function applySmoothStrainDrag(curve, centerIdx, newScreenPt) {
     const dx = newScreenPt.x - curve[centerIdx].x;
     const dy = newScreenPt.y - curve[centerIdx].y;
-    const sigma = 3.2;
+    const sigma = 3.0;
     for (let i = 0; i < curve.length; i++) {
       const dist = Math.abs(i - centerIdx);
       const w = Math.exp(-(dist * dist) / (2 * sigma * sigma));
@@ -1342,12 +1240,10 @@
     }
   }
 
-  // Multi-Cue Confidence ZNCC (evaluates correlation strength, peak prominence vs sidelobes, and tissue contrast)
   function znccMatch2D(grayPrev, grayNext, cols, rows, cx0, cy0, halfWin, searchRad, stride, initDx = 0, initDy = 0) {
     const baseNextX = Math.round(cx0 + initDx);
     const baseNextY = Math.round(cy0 + initDy);
-    if (cx0 < halfWin + 4 || cx0 >= cols - halfWin - 4 ||
-        cy0 < halfWin + 4 || cy0 >= rows - halfWin - 4 ||
+    if (cx0 < halfWin + 4 || cx0 >= cols - halfWin - 4 || cy0 < halfWin + 4 || cy0 >= rows - halfWin - 4 ||
         baseNextX < halfWin + searchRad + 2 || baseNextX >= cols - halfWin - searchRad - 2 ||
         baseNextY < halfWin + searchRad + 2 || baseNextY >= rows - halfWin - searchRad - 2) {
       return { dx: initDx, dy: initDy, conf: 0 };
@@ -1355,18 +1251,12 @@
 
     let sumT = 0, count = 0;
     for (let dy = -halfWin; dy <= halfWin; dy += stride) {
-      for (let dx = -halfWin; dx <= halfWin; dx += stride) {
-        sumT += grayPrev[(cy0 + dy) * cols + (cx0 + dx)];
-        count++;
-      }
+      for (let dx = -halfWin; dx <= halfWin; dx += stride) { sumT += grayPrev[(cy0 + dy) * cols + (cx0 + dx)]; count++; }
     }
     const meanT = sumT / count;
     let varT = 0;
     for (let dy = -halfWin; dy <= halfWin; dy += stride) {
-      for (let dx = -halfWin; dx <= halfWin; dx += stride) {
-        const d = grayPrev[(cy0 + dy) * cols + (cx0 + dx)] - meanT;
-        varT += d * d;
-      }
+      for (let dx = -halfWin; dx <= halfWin; dx += stride) { const d = grayPrev[(cy0 + dy) * cols + (cx0 + dx)] - meanT; varT += d * d; }
     }
     const stdT = Math.sqrt(varT / Math.max(1, count));
     if (varT < 1e-2 || stdT < 4.0) return { dx: initDx, dy: initDy, conf: 0.02 };
@@ -1379,47 +1269,32 @@
       const sy = iy - searchRad;
       for (let ix = 0; ix < gridSize; ix++) {
         const sx = ix - searchRad;
-        const nx0 = baseNextX + sx;
-        const ny0 = baseNextY + sy;
-
+        const nx0 = baseNextX + sx, ny0 = baseNextY + sy;
         let sumI = 0;
         for (let dy = -halfWin; dy <= halfWin; dy += stride) {
           const rowOff = (ny0 + dy) * cols + nx0;
-          for (let dx = -halfWin; dx <= halfWin; dx += stride) {
-            sumI += grayNext[rowOff + dx];
-          }
+          for (let dx = -halfWin; dx <= halfWin; dx += stride) sumI += grayNext[rowOff + dx];
         }
         const meanI = sumI / count;
         let num = 0, varI = 0;
         for (let dy = -halfWin; dy <= halfWin; dy += stride) {
-          const rowPrev = (cy0 + dy) * cols + cx0;
-          const rowNext = (ny0 + dy) * cols + nx0;
+          const rowPrev = (cy0 + dy) * cols + cx0, rowNext = (ny0 + dy) * cols + nx0;
           for (let dx = -halfWin; dx <= halfWin; dx += stride) {
-            const dt = grayPrev[rowPrev + dx] - meanT;
-            const di = grayNext[rowNext + dx] - meanI;
-            num += dt * di;
-            varI += di * di;
+            const dt = grayPrev[rowPrev + dx] - meanT, di = grayNext[rowNext + dx] - meanI;
+            num += dt * di; varI += di * di;
           }
         }
         const denom = Math.sqrt(varT * varI);
         const sc = denom > 1e-5 ? num / denom : -2;
         scores[iy * gridSize + ix] = sc;
-        if (sc > bestScore) {
-          bestScore = sc;
-          bestIdxX = ix;
-          bestIdxY = iy;
-        }
+        if (sc > bestScore) { bestScore = sc; bestIdxX = ix; bestIdxY = iy; }
       }
     }
 
     let secondPeak = -2;
     for (let iy = 0; iy < gridSize; iy++) {
       for (let ix = 0; ix < gridSize; ix++) {
-        if (Math.hypot(ix - bestIdxX, iy - bestIdxY) > 2.2) {
-          if (scores[iy * gridSize + ix] > secondPeak) {
-            secondPeak = scores[iy * gridSize + ix];
-          }
-        }
+        if (Math.hypot(ix - bestIdxX, iy - bestIdxY) > 2.2 && scores[iy * gridSize + ix] > secondPeak) secondPeak = scores[iy * gridSize + ix];
       }
     }
     const peakProminence = secondPeak > -1.5 ? Math.max(0, bestScore - secondPeak) : 0.25;
@@ -1429,164 +1304,99 @@
     if (meanT < 18) echoWeight = Math.max(0.1, meanT / 18);
     else if (meanT > 235) echoWeight = Math.max(0.2, (255 - meanT) / 20);
 
-    const rawCorrWeight = Math.max(0, (bestScore - 0.35) / 0.65);
-    const compositeConf = Math.max(0.02, Math.min(1.0, rawCorrWeight * sharpnessFactor * echoWeight));
+    const compositeConf = Math.max(0.02, Math.min(1.0, Math.max(0, (bestScore - 0.35) / 0.65) * sharpnessFactor * echoWeight));
 
     let subX = 0, subY = 0;
     if (bestIdxX > 0 && bestIdxX < gridSize - 1) {
-      const sL = scores[bestIdxY * gridSize + (bestIdxX - 1)];
-      const sC = scores[bestIdxY * gridSize + bestIdxX];
-      const sR = scores[bestIdxY * gridSize + (bestIdxX + 1)];
+      const sL = scores[bestIdxY * gridSize + (bestIdxX - 1)], sC = scores[bestIdxY * gridSize + bestIdxX], sR = scores[bestIdxY * gridSize + (bestIdxX + 1)];
       const d = 2 * (sL - 2 * sC + sR);
       if (Math.abs(d) > 1e-5) subX = Math.max(-0.5, Math.min(0.5, (sL - sR) / d));
     }
     if (bestIdxY > 0 && bestIdxY < gridSize - 1) {
-      const sU = scores[(bestIdxY - 1) * gridSize + bestIdxX];
-      const sC = scores[bestIdxY * gridSize + bestIdxX];
-      const sD = scores[(bestIdxY + 1) * gridSize + bestIdxX];
+      const sU = scores[(bestIdxY - 1) * gridSize + bestIdxX], sC = scores[bestIdxY * gridSize + bestIdxX], sD = scores[(bestIdxY + 1) * gridSize + bestIdxX];
       const d = 2 * (sU - 2 * sC + sD);
       if (Math.abs(d) > 1e-5) subY = Math.max(-0.5, Math.min(0.5, (sU - sD) / d));
     }
 
-    return {
-      dx: (baseNextX - cx0) + (bestIdxX - searchRad) + subX,
-      dy: (baseNextY - cy0) + (bestIdxY - searchRad) + subY,
-      conf: compositeConf
-    };
+    return { dx: (baseNextX - cx0) + (bestIdxX - searchRad) + subX, dy: (baseNextY - cy0) + (bestIdxY - searchRad) + subY, conf: compositeConf };
   }
 
-  // Endocardial Blood-Tissue Interface Edge Gradient Snapper
   function refineEndocardialEdge(grayImg, cols, rows, pt, normal, maxShiftPx = 2.5) {
-    let bestShift = 0;
-    let maxGrad = -Infinity;
+    let bestShift = 0, maxGrad = -Infinity;
     for (let s = -maxShiftPx; s <= maxShiftPx; s += 0.5) {
-      const inX = Math.round(pt.x + normal.nx * (s - 1.5));
-      const inY = Math.round(pt.y + normal.ny * (s - 1.5));
-      const outX = Math.round(pt.x + normal.nx * (s + 1.5));
-      const outY = Math.round(pt.y + normal.ny * (s + 1.5));
-      if (inX < 1 || inX >= cols - 1 || inY < 1 || inY >= rows - 1 ||
-          outX < 1 || outX >= cols - 1 || outY < 1 || outY >= rows - 1) continue;
-      const lumIn = grayImg[inY * cols + inX];
-      const lumOut = grayImg[outY * cols + outX];
+      const inX = Math.round(pt.x + normal.nx * (s - 1.5)), inY = Math.round(pt.y + normal.ny * (s - 1.5));
+      const outX = Math.round(pt.x + normal.nx * (s + 1.5)), outY = Math.round(pt.y + normal.ny * (s + 1.5));
+      if (inX < 1 || inX >= cols - 1 || inY < 1 || inY >= rows - 1 || outX < 1 || outX >= cols - 1 || outY < 1 || outY >= rows - 1) continue;
+      const lumIn = grayImg[inY * cols + inX], lumOut = grayImg[outY * cols + outX];
       const grad = lumOut - lumIn;
-      if (grad > maxGrad && lumIn < 90 && lumOut > 25) {
-        maxGrad = grad;
-        bestShift = s;
-      }
+      if (grad > maxGrad && lumIn < 90 && lumOut > 25) { maxGrad = grad; bestShift = s; }
     }
     const edgeConf = maxGrad > 12 ? Math.min(0.45, maxGrad / 80) : 0;
-    return {
-      dx: normal.nx * bestShift * edgeConf,
-      dy: normal.ny * bestShift * edgeConf
-    };
+    return { dx: normal.nx * bestShift * edgeConf, dy: normal.ny * bestShift * edgeConf };
   }
 
-  // Decomposed Normal/Tangential Displacement Solver:
-  // 1) Anchors mitral annuli (0, 36) and apical cap (18) to user-traced trajectory
-  // 2) Enforces a smooth base-to-apex tangential displacement field (eliminating tick-mark sliding & 0% vs -38% accordion artifacts)
-  // 3) Preserves real regional hypokinesis/akinesis along the normal (radial thickening) axis where speckle confidence is high
-  function solveTomTecDisplacementField(curvePrev, rawPts, predPts, confs, anchorTargets, iterations = 16) {
+  function solveTomTecDisplacementField(curvePrev, rawPts, predPts, confs, anchorTargets, iterations = 18) {
     const n = curvePrev.length;
     const normals = getOutwardNormals(curvePrev);
 
-    // Decompose raw image-matched displacement and prior predicted displacement into Normal & Tangential components
-    const dispNorm = new Float64Array(n);
-    const dispTang = new Float64Array(n);
-    const priorNorm = new Float64Array(n);
-    const priorTang = new Float64Array(n);
+    const dispNorm = new Float64Array(n), dispTang = new Float64Array(n);
+    const priorNorm = new Float64Array(n), priorTang = new Float64Array(n);
 
     for (let i = 0; i < n; i++) {
-      const nx = normals[i].nx, ny = normals[i].ny;
-      const tx = -ny, ty = nx; // Unit tangent along curve
-
-      const rdx = rawPts[i].x - curvePrev[i].x;
-      const rdy = rawPts[i].y - curvePrev[i].y;
-      dispNorm[i] = rdx * nx + rdy * ny;
-      dispTang[i] = rdx * tx + rdy * ty;
-
-      const pdx = predPts[i].x - curvePrev[i].x;
-      const pdy = predPts[i].y - curvePrev[i].y;
-      priorNorm[i] = pdx * nx + pdy * ny;
-      priorTang[i] = pdx * tx + pdy * ty;
+      const nx = normals[i].nx, ny = normals[i].ny, tx = -ny, ty = nx;
+      const rdx = rawPts[i].x - curvePrev[i].x, rdy = rawPts[i].y - curvePrev[i].y;
+      dispNorm[i] = rdx * nx + rdy * ny; dispTang[i] = rdx * tx + rdy * ty;
+      const pdx = predPts[i].x - curvePrev[i].x, pdy = predPts[i].y - curvePrev[i].y;
+      priorNorm[i] = pdx * nx + pdy * ny; priorTang[i] = pdx * tx + pdy * ty;
     }
 
-    // Lock anatomical anchors (0 = Left Annulus, 18 = Apex, 36 = Right Annulus)
-    const lockIndices = [0, 18, 36];
-    lockIndices.forEach(idx => {
-      const nx = normals[idx].nx, ny = normals[idx].ny;
-      const tx = -ny, ty = nx;
-      const adx = anchorTargets[idx].x - curvePrev[idx].x;
-      const ady = anchorTargets[idx].y - curvePrev[idx].y;
-      dispNorm[idx] = adx * nx + ady * ny;
-      dispTang[idx] = adx * tx + ady * ty;
-      priorNorm[idx] = dispNorm[idx];
-      priorTang[idx] = dispTang[idx];
+    [0, 18, 36].forEach(idx => {
+      const nx = normals[idx].nx, ny = normals[idx].ny, tx = -ny, ty = nx;
+      const adx = anchorTargets[idx].x - curvePrev[idx].x, ady = anchorTargets[idx].y - curvePrev[idx].y;
+      dispNorm[idx] = adx * nx + ady * ny; dispTang[idx] = adx * tx + ady * ty;
+      priorNorm[idx] = dispNorm[idx]; priorTang[idx] = dispTang[idx];
     });
 
-    const curN = Float64Array.from(dispNorm);
-    const curT = Float64Array.from(dispTang);
+    const curN = Float64Array.from(dispNorm), curT = Float64Array.from(dispTang);
 
     for (let iter = 0; iter < iterations; iter++) {
-      const nextN = Float64Array.from(curN);
-      const nextT = Float64Array.from(curT);
-
+      const nextN = Float64Array.from(curN), nextT = Float64Array.from(curT);
       for (let i = 0; i < n; i++) {
         if (i === 0 || i === 18 || i === 36) continue;
-
         const wData = Math.max(0.05, Math.min(0.95, confs[i]));
 
-        // Normal (radial inward thickening): adaptive elasticity preserves true RWMA when speckle confidence is strong
+        // Normal (radial inward thickening): adaptive elasticity preserves true RWMA
         const wNormData = 0.25 + 0.65 * wData;
         const lapN = 0.5 * (curN[i - 1] + curN[i + 1]) - curN[i];
-        const pullPriorN = priorNorm[i] - curN[i];
-        const pullDataN = dispNorm[i] - curN[i];
         const stiffNorm = 0.65 * (1.0 - 0.65 * wData);
-        nextN[i] += 0.45 * (wNormData * pullDataN + (1 - wNormData) * 0.6 * pullPriorN + stiffNorm * lapN);
+        nextN[i] += 0.45 * (wNormData * (dispNorm[i] - curN[i]) + (1 - wNormData) * 0.6 * (priorNorm[i] - curN[i]) + stiffNorm * lapN);
 
-        // Tangential (longitudinal base-to-apex shortening): strong smooth gradient prevents tick-mark bunching/lagging
-        const wTangData = 0.15 + 0.40 * wData;
+        // Tangential (longitudinal shortening): smooth base-to-apex gradient per wall prevents tick bunching
+        const wTangData = 0.14 + 0.36 * wData;
         const lapT = 0.5 * (curT[i - 1] + curT[i + 1]) - curT[i];
-        const pullPriorT = priorTang[i] - curT[i];
-        const pullDataT = dispTang[i] - curT[i];
-        nextT[i] += 0.50 * (wTangData * pullDataT + (1 - wTangData) * 0.75 * pullPriorT + 0.78 * lapT);
+        nextT[i] += 0.50 * (wTangData * (dispTang[i] - curT[i]) + (1 - wTangData) * 0.78 * (priorTang[i] - curT[i]) + 0.80 * lapT);
       }
-
-      for (let i = 0; i < n; i++) {
-        curN[i] = nextN[i];
-        curT[i] = nextT[i];
-      }
+      for (let i = 0; i < n; i++) { curN[i] = nextN[i]; curT[i] = nextT[i]; }
     }
 
     const solved = curvePrev.map((p, i) => {
-      if (i === 0 || i === 18 || i === 36) {
-        return { x: anchorTargets[i].x, y: anchorTargets[i].y };
-      }
-      const nx = normals[i].nx, ny = normals[i].ny;
-      const tx = -ny, ty = nx;
-      return {
-        x: p.x + curN[i] * nx + curT[i] * tx,
-        y: p.y + curN[i] * ny + curT[i] * ty
-      };
+      if (i === 0 || i === 18 || i === 36) return { x: anchorTargets[i].x, y: anchorTargets[i].y };
+      const nx = normals[i].nx, ny = normals[i].ny, tx = -ny, ty = nx;
+      return { x: p.x + curN[i] * nx + curT[i] * tx, y: p.y + curN[i] * ny + curT[i] * ty };
     });
 
-    return regularizeNormalsOnly(solved, 1);
+    return regularizeNormalsOnly(solved, 2);
   }
 
-  // Dual-Layer Myocardial Tracking with Velocity Prediction & Narrow Corridor
   function trackMaterialFrameImg(grayPrev, grayNext, cols, rows, curveImg, prevVelImg, priorStepImg, anchorTargets, pxPerMm) {
     const normals = getOutwardNormals(curveImg);
     const offsetSubEndo = Math.max(2.0, 1.5 * pxPerMm);
     const offsetMidMyo = Math.max(4.5, 3.2 * pxPerMm);
     const halfWin = Math.max(10, Math.round(3.0 * pxPerMm));
 
-    const rawPts = [];
-    const confs = [];
-    const predPts = [];
-
+    const rawPts = [], confs = [], predPts = [];
     for (let k = 0; k < curveImg.length; k++) {
-      const p = curveImg[k];
-      const nrm = normals[k];
-
+      const p = curveImg[k], nrm = normals[k];
       const predDx = 0.55 * prevVelImg[k].dx + 0.45 * priorStepImg[k].dx;
       const predDy = 0.55 * prevVelImg[k].dy + 0.45 * priorStepImg[k].dy;
       predPts.push({ x: p.x + predDx, y: p.y + predDy });
@@ -1597,55 +1407,38 @@
         continue;
       }
 
-      // Layer 1: Subendocardial speckles
-      const c1x = Math.round(p.x + nrm.nx * offsetSubEndo);
-      const c1y = Math.round(p.y + nrm.ny * offsetSubEndo);
+      const c1x = Math.round(p.x + nrm.nx * offsetSubEndo), c1y = Math.round(p.y + nrm.ny * offsetSubEndo);
       const coarse1 = znccMatch2D(grayPrev, grayNext, cols, rows, c1x, c1y, halfWin, 4, 2, predDx, predDy);
       const fine1 = znccMatch2D(grayPrev, grayNext, cols, rows, c1x, c1y, halfWin, 2, 1, coarse1.dx, coarse1.dy);
 
-      // Layer 2: Mid-myocardial speckles
-      const c2x = Math.round(p.x + nrm.nx * offsetMidMyo);
-      const c2y = Math.round(p.y + nrm.ny * offsetMidMyo);
+      const c2x = Math.round(p.x + nrm.nx * offsetMidMyo), c2y = Math.round(p.y + nrm.ny * offsetMidMyo);
       const coarse2 = znccMatch2D(grayPrev, grayNext, cols, rows, c2x, c2y, halfWin, 4, 2, predDx, predDy);
       const fine2 = znccMatch2D(grayPrev, grayNext, cols, rows, c2x, c2y, halfWin, 2, 1, coarse2.dx, coarse2.dy);
 
       const wSum = fine1.conf + fine2.conf;
-      let matchDx = predDx;
-      let matchDy = predDy;
-      let combinedConf = 0.05;
-
+      let matchDx = predDx, matchDy = predDy, combinedConf = 0.05;
       if (wSum > 0.08) {
         matchDx = (fine1.dx * fine1.conf + fine2.dx * fine2.conf) / wSum;
         matchDy = (fine1.dy * fine1.conf + fine2.dy * fine2.conf) / wSum;
         combinedConf = Math.max(fine1.conf, fine2.conf) * 0.7 + (wSum / 2) * 0.3;
       }
 
-      const residualX = matchDx - predDx;
-      const residualY = matchDy - predDy;
-      const resMag = Math.hypot(residualX, residualY);
+      const resX = matchDx - predDx, resY = matchDy - predDy, resMag = Math.hypot(resX, resY);
       const maxJump = Math.max(3.5, 2.2 * pxPerMm);
       if (resMag > maxJump) {
-        matchDx = predDx + (residualX / resMag) * maxJump;
-        matchDy = predDy + (residualY / resMag) * maxJump;
+        matchDx = predDx + (resX / resMag) * maxJump;
+        matchDy = predDy + (resY / resMag) * maxJump;
         combinedConf *= 0.4;
       }
 
       const candPt = { x: p.x + matchDx, y: p.y + matchDy };
       const edgeSnap = refineEndocardialEdge(grayNext, cols, rows, candPt, nrm, Math.max(2.0, 1.2 * pxPerMm));
-
-      rawPts.push({
-        x: candPt.x + edgeSnap.dx,
-        y: candPt.y + edgeSnap.dy
-      });
+      rawPts.push({ x: candPt.x + edgeSnap.dx, y: candPt.y + edgeSnap.dy });
       confs.push(combinedConf);
     }
 
-    const solvedCurve = solveTomTecDisplacementField(curveImg, rawPts, predPts, confs, anchorTargets, 16);
-    const nextVel = solvedCurve.map((sp, k) => ({
-      dx: sp.x - curveImg[k].x,
-      dy: sp.y - curveImg[k].y
-    }));
-
+    const solvedCurve = solveTomTecDisplacementField(curveImg, rawPts, predPts, confs, anchorTargets, 18);
+    const nextVel = solvedCurve.map((sp, k) => ({ dx: sp.x - curveImg[k].x, dy: sp.y - curveImg[k].y }));
     return { curve: solvedCurve, vel: nextVel };
   }
 
@@ -1654,66 +1447,34 @@
     const lblEl = document.getElementById(`lblStrain${viewKey}`);
     if (!lblEl) return;
     if (v.glsPeak !== null) {
-      const color = v.glsPeak <= -18 ? '#4ade80' : (v.glsPeak <= -15 ? '#fbbf24' : '#fb7185');
-      lblEl.innerHTML = `${v.title} GLS: <strong style="color:${color};">${v.glsPeak.toFixed(1)}%</strong>`;
+      const color = v.glsPeak <= -18 ? '#30d158' : (v.glsPeak <= -15 ? '#ffd60a' : '#ff453a');
+      lblEl.innerHTML = `${v.title} <strong style="color:${color};margin-left:4px;">${v.glsPeak.toFixed(1)}%</strong>`;
     } else if (v.edPtsScreen && v.esPtsScreen) {
-      lblEl.innerHTML = `${v.title} <span style="color:#38bdf8;">[ED+ES ✓]</span>`;
+      lblEl.innerHTML = `${v.title} <span style="color:#64d2ff;font-size:10px;margin-left:4px;">ED+ES ✓</span>`;
     } else if (v.edPtsScreen) {
-      lblEl.innerHTML = `${v.title} <span style="color:#7dd3fc;">[ED ✓]</span>`;
+      lblEl.innerHTML = `${v.title} <span style="color:#64d2ff;font-size:10px;margin-left:4px;">ED ✓</span>`;
     } else if (v.esPtsScreen) {
-      lblEl.innerHTML = `${v.title} <span style="color:#86efac;">[ES ✓]</span>`;
+      lblEl.innerHTML = `${v.title} <span style="color:#30d158;font-size:10px;margin-left:4px;">ES ✓</span>`;
     } else {
-      lblEl.textContent = `${v.title} GLS`;
+      lblEl.textContent = v.title;
     }
   }
 
   function syncStrainViewToSimpsonEF(viewKey) {
     if (viewKey !== '4c' && viewKey !== '2c') return;
     const v = strainStore[viewKey];
-
-    if (v.edPtsScreen && v.edPtsScreen.length >= 5) {
-      const edScale = v.edScaleCmPerPx || v.esScaleCmPerPx || getActiveDistScale();
-      const edTag = viewKey === '4c' ? 'edv4' : 'edv2';
-      const pFirst = v.edPtsScreen[0];
-      const pLast = v.edPtsScreen[v.edPtsScreen.length - 1];
-      const midBase = { x: (pFirst.x + pLast.x) / 2, y: (pFirst.y + pLast.y) / 2 };
-      const apexPt = v.edPtsScreen[Math.floor(v.edPtsScreen.length / 2)];
-
-      drawnShapes = drawnShapes.filter(s => s.tag !== edTag);
-      drawnShapes.push({
-        type: 'simpson', subType: 'area', tag: edTag, itemId: `vol_${edTag}`,
-        cmPerPixel: edScale, visible: false, pts: v.edPtsScreen.map(p => ({ ...p })),
-        color: '#38bdf8', fillColor: 'rgba(56,189,248,0.18)'
-      });
-      drawnShapes.push({
-        type: 'line', subType: 'length', tag: edTag, itemId: `vol_${edTag}`,
-        cmPerPixel: edScale, visible: false, pts: [midBase, { ...apexPt }],
-        color: '#f59e0b'
-      });
-      tryComputeVolume(edTag);
-    }
-
-    if (v.esPtsScreen && v.esPtsScreen.length >= 5) {
-      const esScale = v.esScaleCmPerPx || v.edScaleCmPerPx || getActiveDistScale();
-      const esTag = viewKey === '4c' ? 'esv4' : 'esv2';
-      const pFirst = v.esPtsScreen[0];
-      const pLast = v.esPtsScreen[v.esPtsScreen.length - 1];
-      const midBase = { x: (pFirst.x + pLast.x) / 2, y: (pFirst.y + pLast.y) / 2 };
-      const apexPt = v.esPtsScreen[Math.floor(v.esPtsScreen.length / 2)];
-
-      drawnShapes = drawnShapes.filter(s => s.tag !== esTag);
-      drawnShapes.push({
-        type: 'simpson', subType: 'area', tag: esTag, itemId: `vol_${esTag}`,
-        cmPerPixel: esScale, visible: false, pts: v.esPtsScreen.map(p => ({ ...p })),
-        color: '#4ade80', fillColor: 'rgba(74,222,128,0.18)'
-      });
-      drawnShapes.push({
-        type: 'line', subType: 'length', tag: esTag, itemId: `vol_${esTag}`,
-        cmPerPixel: esScale, visible: false, pts: [midBase, { ...apexPt }],
-        color: '#f59e0b'
-      });
-      tryComputeVolume(esTag);
-    }
+    const syncPhase = (ptsArr, scaleVal, tag, col, fill) => {
+      if (!ptsArr || ptsArr.length < 5) return;
+      const p0 = ptsArr[0], pL = ptsArr[ptsArr.length - 1];
+      const midBase = { x: (p0.x + pL.x) / 2, y: (p0.y + pL.y) / 2 };
+      const apexPt = ptsArr[18] || ptsArr[Math.floor(ptsArr.length / 2)];
+      drawnShapes = drawnShapes.filter(s => s.tag !== tag);
+      drawnShapes.push({ type: 'simpson', subType: 'area', tag, itemId: `vol_${tag}`, cmPerPixel: scaleVal, visible: false, pts: ptsArr.map(p => ({ ...p })), color: col, fillColor: fill });
+      drawnShapes.push({ type: 'line', subType: 'length', tag, itemId: `vol_${tag}`, cmPerPixel: scaleVal, visible: false, pts: [midBase, { ...apexPt }], color: '#ff9f0a' });
+      tryComputeVolume(tag);
+    };
+    syncPhase(v.edPtsScreen, v.edScaleCmPerPx || v.esScaleCmPerPx || getActiveDistScale(), viewKey === '4c' ? 'edv4' : 'edv2', '#64d2ff', 'rgba(100,210,255,0.18)');
+    syncPhase(v.esPtsScreen, v.esScaleCmPerPx || v.edScaleCmPerPx || getActiveDistScale(), viewKey === '4c' ? 'esv4' : 'esv2', '#30d158', 'rgba(48,209,88,0.18)');
   }
 
   function clearStrainView(viewKey) {
@@ -1724,36 +1485,25 @@
     strainStore[viewKey].thickMm = thick;
     drawnShapes = drawnShapes.filter(s => s.tag !== `strain${viewKey}_ed` && s.tag !== `strain${viewKey}_es` && s.tag !== `strain${viewKey}_tracked`);
     measItems = measItems.filter(m => m.id !== `strain_${viewKey}`);
-    if (selectedItemId === `strain_${viewKey}`) {
-      selectedItemId = measItems.length > 0 ? measItems[measItems.length - 1].id : null;
-    }
-    updateStrainLabels(viewKey);
-    renderMeasItemsBar();
+    if (selectedItemId === `strain_${viewKey}`) selectedItemId = measItems.length ? measItems[measItems.length - 1].id : null;
+    updateStrainLabels(viewKey); renderMeasItemsBar();
     if (mode === 'adjust') renderFocusSelector();
-    redrawCanvas();
-    st(`🗑️ Cleared ${v.title} strain contours & tracking.`);
+    redrawCanvas(); st(`Cleared ${v.title} strain.`);
   }
 
   async function runStrainTrackingForView(viewKey) {
     stopStrainLoop();
     const v = strainStore[viewKey];
     if (!v.edPtsScreen || !v.esPtsScreen) {
-      st(`⚠️ Trace both <strong>${v.title} ED</strong> and <strong>${v.title} ES</strong> contours first, then click <strong>⚡ Track</strong>.`);
+      st(`Trace both <strong>${v.title} ED</strong> and <strong>ES</strong> first, then click <strong>Track</strong>.`);
       return;
     }
 
     const ctxObj = getActiveCornerstoneContext();
-    if (!ctxObj) {
-      st("⚠️ Active PACS cine viewport not found.");
-      return;
-    }
-
+    if (!ctxObj) { st("Active PACS cine viewport not found."); return; }
     const { cs, vp, cols, rows, imgPxPerCssPxY, imgToScreen, screenToImg } = ctxObj;
     const imgIds = typeof vp.getImageIds === 'function' ? vp.getImageIds() : [];
-    if (imgIds.length < 2) {
-      st("⚠️ Multi-frame cine clip required for speckle tracking (only 1 frame found).");
-      return;
-    }
+    if (imgIds.length < 2) { st("Multi-frame cine clip required for tracking."); return; }
 
     let scale = v.edScaleCmPerPx || v.esScaleCmPerPx || getActiveDistScale();
     if (!v.edScaleCmPerPx) v.edScaleCmPerPx = scale;
@@ -1761,18 +1511,14 @@
 
     const thickMm = parseFloat(strainThickSelect.value) || 3.0;
     v.thickMm = thickMm;
-
     const thickScreenPx = scale ? ((thickMm / 10) / scale) : 10;
     const pxPerMm = scale ? ((0.1 / scale) * imgPxPerCssPxY) : (3.3 * imgPxPerCssPxY);
 
     const edF = v.edFrame != null ? v.edFrame : 0;
     const esF = v.esFrame != null ? v.esFrame : Math.min(imgIds.length - 1, edF + 15);
-    if (edF === esF) {
-      st("⚠️ ED and ES were locked on the exact same frame. Scroll to the ES frame before locking ES.");
-      return;
-    }
+    if (edF === esF) { st("ED and ES are on the same frame. Scroll to ES before locking ES."); return; }
 
-    st(`⏳ Running TomTec-Style Endocardial 2D Speckle Tracking on <strong>${v.title}</strong> across Frames ${edF + 1} → ${esF + 1}...`);
+    st(`Tracking <strong>${v.title}</strong> across frames ${edF + 1} → ${esF + 1}...`);
 
     const step = esF > edF ? 1 : -1;
     const frameList = [];
@@ -1786,9 +1532,7 @@
       const strideBytes = Math.max(1, Math.round(rgb.length / (cols * rows)));
       const gray = new Float32Array(cols * rows);
       if (strideBytes >= 3) {
-        for (let i = 0, j = 0; i < gray.length; i++, j += strideBytes) {
-          gray[i] = 0.299 * rgb[j] + 0.587 * rgb[j + 1] + 0.114 * rgb[j + 2];
-        }
+        for (let i = 0, j = 0; i < gray.length; i++, j += strideBytes) gray[i] = 0.299 * rgb[j] + 0.587 * rgb[j + 1] + 0.114 * rgb[j + 2];
       } else {
         for (let i = 0; i < gray.length; i++) gray[i] = rgb[i];
       }
@@ -1798,66 +1542,36 @@
     const edCurveImg = v.edPtsScreen.map(p => screenToImg(p.x, p.y));
     const esCurveImg = v.esPtsScreen.map(p => screenToImg(p.x, p.y));
 
-    // Cosine-eased physiologic systolic timing profile (0 at ED -> 1 at ES)
     function getTimedAnchorCurve(tNorm) {
       const ease = 0.5 * (1 - Math.cos(Math.PI * tNorm));
-      return edCurveImg.map((ep, k) => ({
-        x: ep.x + (esCurveImg[k].x - ep.x) * ease,
-        y: ep.y + (esCurveImg[k].y - ep.y) * ease
-      }));
+      return edCurveImg.map((ep, k) => ({ x: ep.x + (esCurveImg[k].x - ep.x) * ease, y: ep.y + (esCurveImg[k].y - ep.y) * ease }));
     }
 
-    // Forward pass (ED -> ES)
     const fwd = [edCurveImg.map(p => ({ ...p }))];
-    let curVelFwd = edCurveImg.map((ep, k) => ({
-      dx: (esCurveImg[k].x - ep.x) / Math.max(1, N - 1),
-      dy: (esCurveImg[k].y - ep.y) / Math.max(1, N - 1)
-    }));
-
+    let curVelFwd = edCurveImg.map((ep, k) => ({ dx: (esCurveImg[k].x - ep.x) / Math.max(1, N - 1), dy: (esCurveImg[k].y - ep.y) / Math.max(1, N - 1) }));
     for (let i = 0; i < N - 1; i++) {
-      const prevAnchor = getTimedAnchorCurve(i / Math.max(1, N - 1));
-      const nextAnchor = getTimedAnchorCurve((i + 1) / Math.max(1, N - 1));
-      const priorStep = nextAnchor.map((np, k) => ({
-        dx: np.x - prevAnchor[k].x,
-        dy: np.y - prevAnchor[k].y
-      }));
-      const res = trackMaterialFrameImg(grays[i], grays[i + 1], cols, rows, fwd[i], curVelFwd, priorStep, nextAnchor, pxPerMm);
-      fwd.push(res.curve);
-      curVelFwd = res.vel;
+      const prevA = getTimedAnchorCurve(i / Math.max(1, N - 1)), nextA = getTimedAnchorCurve((i + 1) / Math.max(1, N - 1));
+      const priorStep = nextA.map((np, k) => ({ dx: np.x - prevA[k].x, dy: np.y - prevA[k].y }));
+      const res = trackMaterialFrameImg(grays[i], grays[i + 1], cols, rows, fwd[i], curVelFwd, priorStep, nextA, pxPerMm);
+      fwd.push(res.curve); curVelFwd = res.vel;
     }
 
-    // Backward pass (ES -> ED) anchored directly to user-traced ES endocardium
     const bwd = new Array(N);
     bwd[N - 1] = esCurveImg.map(p => ({ ...p }));
-    let curVelBwd = esCurveImg.map((sp, k) => ({
-      dx: (edCurveImg[k].x - sp.x) / Math.max(1, N - 1),
-      dy: (edCurveImg[k].y - sp.y) / Math.max(1, N - 1)
-    }));
-
+    let curVelBwd = esCurveImg.map((sp, k) => ({ dx: (edCurveImg[k].x - sp.x) / Math.max(1, N - 1), dy: (edCurveImg[k].y - sp.y) / Math.max(1, N - 1) }));
     for (let i = N - 1; i > 0; i--) {
-      const prevAnchor = getTimedAnchorCurve(i / Math.max(1, N - 1));
-      const nextAnchor = getTimedAnchorCurve((i - 1) / Math.max(1, N - 1));
-      const priorStep = nextAnchor.map((np, k) => ({
-        dx: np.x - prevAnchor[k].x,
-        dy: np.y - prevAnchor[k].y
-      }));
-      const res = trackMaterialFrameImg(grays[i], grays[i - 1], cols, rows, bwd[i], curVelBwd, priorStep, nextAnchor, pxPerMm);
-      bwd[i - 1] = res.curve;
-      curVelBwd = res.vel;
+      const prevA = getTimedAnchorCurve(i / Math.max(1, N - 1)), nextA = getTimedAnchorCurve((i - 1) / Math.max(1, N - 1));
+      const priorStep = nextA.map((np, k) => ({ dx: np.x - prevA[k].x, dy: np.y - prevA[k].y }));
+      const res = trackMaterialFrameImg(grays[i], grays[i - 1], cols, rows, bwd[i], curVelBwd, priorStep, nextA, pxPerMm);
+      bwd[i - 1] = res.curve; curVelBwd = res.vel;
     }
 
-    // Cosine-eased bidirectional fusion (exact closure on ED and ES)
     const trackedImg = [];
     for (let i = 0; i < N; i++) {
-      const t = i / Math.max(1, N - 1);
-      const alpha = 0.5 * (1 - Math.cos(Math.PI * t));
-      trackedImg.push(fwd[i].map((fp, k) => ({
-        x: (1 - alpha) * fp.x + alpha * bwd[i][k].x,
-        y: (1 - alpha) * fp.y + alpha * bwd[i][k].y
-      })));
+      const alpha = 0.5 * (1 - Math.cos(Math.PI * (i / Math.max(1, N - 1))));
+      trackedImg.push(fwd[i].map((fp, k) => ({ x: (1 - alpha) * fp.x + alpha * bwd[i][k].x, y: (1 - alpha) * fp.y + alpha * bwd[i][k].y })));
     }
 
-    // Two-pass zero-phase temporal smoothing across interior frames
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 1; i < N - 1; i++) {
         trackedImg[i] = trackedImg[i].map((p, k) => ({
@@ -1869,56 +1583,34 @@
 
     v.trackedFramesScreen = trackedImg.map(curve => curve.map(p => imgToScreen(p.x, p.y)));
 
-    // Compute Lagrangian Longitudinal Strain strictly along the inner endocardial border (TomTec Endo mode)
     const segLenEd = new Array(6).fill(0);
     for (let s = 0; s < 6; s++) {
-      for (let k = s * 6; k < (s + 1) * 6; k++) {
-        segLenEd[s] += Math.hypot(edCurveImg[k + 1].x - edCurveImg[k].x, edCurveImg[k + 1].y - edCurveImg[k].y);
-      }
+      for (let k = s * 6; k < (s + 1) * 6; k++) segLenEd[s] += Math.hypot(edCurveImg[k + 1].x - edCurveImg[k].x, edCurveImg[k + 1].y - edCurveImg[k].y);
     }
     const totalEd = segLenEd.reduce((a, b) => a + b, 0);
 
     const segCurves = Array.from({ length: 6 }, () => [0]);
     const glsCurve = [0];
-
     for (let i = 1; i < N; i++) {
       let totLen = 0;
       for (let s = 0; s < 6; s++) {
         let len = 0;
-        for (let k = s * 6; k < (s + 1) * 6; k++) {
-          len += Math.hypot(trackedImg[i][k + 1].x - trackedImg[i][k].x, trackedImg[i][k + 1].y - trackedImg[i][k].y);
-        }
+        for (let k = s * 6; k < (s + 1) * 6; k++) len += Math.hypot(trackedImg[i][k + 1].x - trackedImg[i][k].x, trackedImg[i][k + 1].y - trackedImg[i][k].y);
         totLen += len;
-        const stVal = ((len - segLenEd[s]) / segLenEd[s]) * 100;
-        segCurves[s].push(stVal);
+        segCurves[s].push(((len - segLenEd[s]) / segLenEd[s]) * 100);
       }
-      const glsVal = ((totLen - totalEd) / totalEd) * 100;
-      glsCurve.push(glsVal);
+      glsCurve.push(((totLen - totalEd) / totalEd) * 100);
     }
 
-    // End-Systolic Strain (ES frame, matching TomTec End-Systolic Longitudinal Strain)
     const segEs = segCurves.map(arr => arr[arr.length - 1]);
     const esGls = glsCurve[glsCurve.length - 1];
-
-    v.segPeakStrains = segEs;
-    v.segCurves = segCurves;
-    v.glsPeak = esGls;
-    v.glsCurve = glsCurve;
+    v.segPeakStrains = segEs; v.segCurves = segCurves; v.glsPeak = esGls; v.glsCurve = glsCurve;
 
     drawnShapes = drawnShapes.filter(s => s.tag !== `strain${viewKey}_tracked`);
     drawnShapes.push({
-      type: 'strain_band',
-      subType: 'strain_tracked',
-      tag: `strain${viewKey}_tracked`,
-      itemId: `strain_${viewKey}`,
-      thickMm,
-      cmPerPixel: scale,
-      visible: true,
-      pts: v.trackedFramesScreen[N - 1].map(p => ({ ...p })),
-      segStrains: segEs,
-      progress: 1.0,
-      color: '#22c55e',
-      fillColor: 'rgba(220, 38, 38, 0.30)'
+      type: 'strain_band', subType: 'strain_tracked', tag: `strain${viewKey}_tracked`, itemId: `strain_${viewKey}`,
+      thickMm, cmPerPixel: scale, visible: true, pts: v.trackedFramesScreen[N - 1].map(p => ({ ...p })),
+      segStrains: segEs, progress: 1.0, color: '#30d158', fillColor: 'rgba(220, 38, 38, 0.30)'
     });
 
     updateStrainLabels(viewKey);
@@ -1926,25 +1618,17 @@
 
     const segSummaryHtml = v.segNames.map((nm, idx) => `• ${nm}: <strong>${segEs[idx].toFixed(1)}%</strong>`).join('<br>');
     const globalSummary = computeGlobalStrainSummary();
-    const efMetrics = computeEFMetrics();
+    const ef = computeEFMetrics();
     let efLine = '';
-    if (efMetrics.efBiDisk !== null) {
-      efLine = `<br>🫀 <strong>Biplane Simpson EF: ${efMetrics.efBiDisk.toFixed(1)}%</strong> (EDV ${efMetrics.edvBiDisk.toFixed(0)} mL / ESV ${efMetrics.esvBiDisk.toFixed(0)} mL)`;
-    } else if (viewKey === '4c' && efMetrics.ef4Disk !== null) {
-      efLine = `<br>🫀 <strong>4C Simpson EF: ${efMetrics.ef4Disk.toFixed(1)}%</strong> (EDV ${volStore.edv4.volDisk.toFixed(0)} mL / ESV ${volStore.esv4.volDisk.toFixed(0)} mL)`;
-    } else if (viewKey === '2c' && efMetrics.ef2Disk !== null) {
-      efLine = `<br>🫀 <strong>2C Simpson EF: ${efMetrics.ef2Disk.toFixed(1)}%</strong> (EDV ${volStore.edv2.volDisk.toFixed(0)} mL / ESV ${volStore.esv2.volDisk.toFixed(0)} mL)`;
-    }
+    if (ef.efBiDisk !== null) efLine = `<br>Biplane EF: <strong>${ef.efBiDisk.toFixed(1)}%</strong> (${ef.edvBiDisk.toFixed(0)}/${ef.esvBiDisk.toFixed(0)} mL)`;
+    else if (viewKey === '4c' && ef.ef4Disk !== null) efLine = `<br>4C EF: <strong>${ef.ef4Disk.toFixed(1)}%</strong> (${volStore.edv4.volDisk.toFixed(0)}/${volStore.esv4.volDisk.toFixed(0)} mL)`;
+    else if (viewKey === '2c' && ef.ef2Disk !== null) efLine = `<br>2C EF: <strong>${ef.ef2Disk.toFixed(1)}%</strong> (${volStore.edv2.volDisk.toFixed(0)}/${volStore.esv2.volDisk.toFixed(0)} mL)`;
 
-    const html = `🍩 <strong style="color:#fb7185;">${v.title} GLS: ${esGls.toFixed(1)}%</strong> (${thickMm}mm band — looping non-stop)<br>${segSummaryHtml}${globalSummary.htmlLine}${efLine}`;
+    const html = `<strong style="color:#ff375f;">${v.title} GLS: ${esGls.toFixed(1)}%</strong><br>${segSummaryHtml}${globalSummary.htmlLine}${efLine}`;
     upsertMeasItem({
-      id: `strain_${viewKey}`,
-      kind: 'strain',
-      tag: viewKey,
-      label: `${v.title} GLS (${esGls.toFixed(1)}%)`,
-      color: '#fb7185',
-      summaryHtml: html,
-      plainText: `${v.title} GLS: ${esGls.toFixed(1)}% (${v.segNames.map((nm, i) => `${nm}: ${segEs[i].toFixed(1)}%`).join(', ')})`
+      id: `strain_${viewKey}`, kind: 'strain', tag: viewKey,
+      label: `${v.title} ${esGls.toFixed(1)}%`, color: '#ff375f',
+      summaryHtml: html, plainText: `${v.title} GLS: ${esGls.toFixed(1)}% (${v.segNames.map((nm, i) => `${nm}: ${segEs[i].toFixed(1)}%`).join(', ')})`
     });
     st(html);
 
@@ -1952,35 +1636,23 @@
   }
 
   function computeGlobalStrainSummary() {
-    const trackedViews = ['4c', '3c', '2c']
-      .map(vk => strainStore[vk])
-      .filter(v => v.glsPeak !== null && Array.isArray(v.segPeakStrains));
-    if (trackedViews.length === 0) {
-      return { avgGls: null, htmlLine: '' };
-    }
-
+    const trackedViews = ['4c', '3c', '2c'].map(vk => strainStore[vk]).filter(v => v.glsPeak !== null && Array.isArray(v.segPeakStrains));
+    if (trackedViews.length === 0) return { avgGls: null, htmlLine: '' };
     const avgGls = trackedViews.reduce((acc, v) => acc + v.glsPeak, 0) / trackedViews.length;
-
-    return {
-      avgGls,
-      htmlLine: `<br>🎯 <strong>Global Longitudinal Strain (GLS): ${avgGls.toFixed(1)}%</strong>`
-    };
+    return { avgGls, htmlLine: `<br><strong style="color:#30d158;">Global Longitudinal Strain (GLS): ${avgGls.toFixed(1)}%</strong>` };
   }
 
-  // TomTec Clinical Bullseye Color Ramp:
-  // Deep Red = Very high negative strain (<= -20%), Red/Pink = Moderate/Reduced (-10% to -18%),
-  // Pale/Light Blue = Akinetic (~0% to -5%), Deep Blue = Dyskinetic (> 0%)
   function getStrainRgb(val) {
-    if (val === null || val === undefined || isNaN(val)) return [30, 41, 59];
+    if (val === null || val === undefined || isNaN(val)) return [36, 40, 50];
     const stops = [
-      { v: -22, r: 153, g: 27,  b: 27  }, // Deep Crimson Red
-      { v: -18, r: 220, g: 38,  b: 38  }, // Bright Red
-      { v: -14, r: 239, g: 68,  b: 68  }, // Medium Red
-      { v: -10, r: 248, g: 113, b: 113 }, // Light Red / Coral
-      { v: -6,  r: 252, g: 165, b: 165 }, // Pale Pink
-      { v: -2,  r: 186, g: 230, b: 253 }, // Very Light Blue
-      { v: 0,   r: 56,  g: 189, b: 248 }, // Sky Blue (Akinetic)
-      { v: 5,   r: 29,  g: 78,  b: 216 }  // Deep Blue (Dyskinetic)
+      { v: -22, r: 153, g: 27,  b: 27  },
+      { v: -18, r: 220, g: 38,  b: 38  },
+      { v: -14, r: 239, g: 68,  b: 68  },
+      { v: -10, r: 248, g: 113, b: 113 },
+      { v: -6,  r: 252, g: 165, b: 165 },
+      { v: -2,  r: 186, g: 230, b: 253 },
+      { v: 0,   r: 56,  g: 189, b: 248 },
+      { v: 5,   r: 29,  g: 78,  b: 216 }
     ];
     if (val <= stops[0].v) return [stops[0].r, stops[0].g, stops[0].b];
     const last = stops[stops.length - 1];
@@ -1989,157 +1661,190 @@
       const a = stops[i], b = stops[i + 1];
       if (val >= a.v && val <= b.v) {
         const t = (val - a.v) / (b.v - a.v);
-        return [
-          Math.round(a.r + (b.r - a.r) * t),
-          Math.round(a.g + (b.g - a.g) * t),
-          Math.round(a.b + (b.b - a.b) * t)
-        ];
+        return [Math.round(a.r + (b.r - a.r) * t), Math.round(a.g + (b.g - a.g) * t), Math.round(a.b + (b.b - a.b) * t)];
       }
     }
     return [220, 38, 38];
   }
 
-  function getStrainColor(val, alpha = 1.0) {
-    const [r, g, b] = getStrainRgb(val);
-    return alpha < 1.0 ? `rgba(${r},${g},${b},${alpha})` : `rgb(${r},${g},${b})`;
-  }
-
   function getStrainTextColor(val) {
-    if (val === null || val === undefined || isNaN(val)) return '#94a3b8';
-    if (val <= -13 || val > 0.5) return '#ffffff';
-    return '#0f172a';
+    if (val === null || val === undefined || isNaN(val)) return '#8e8e93';
+    return (val <= -13 || val > 0.5) ? '#ffffff' : '#111827';
   }
 
-  // Render TomTec-Style Smoothly Interpolated 18-Segment Bull's-Eye Heatmap
-  function renderTomTecBullseyeHeatmap(bCanvas, walls, avgGls) {
+  // Smooth Bezier path helper (eliminates sharp polygonal lineTo corners)
+  function traceSmoothBezierPath(targetCtx, points, reverse = false, moveToStart = true) {
+    const arr = reverse ? [...points].reverse() : points;
+    if (!arr || arr.length < 2) return;
+    if (moveToStart) targetCtx.moveTo(arr[0].x, arr[0].y);
+    else targetCtx.lineTo(arr[0].x, arr[0].y);
+    for (let i = 1; i < arr.length - 1; i++) {
+      const midX = (arr[i].x + arr[i + 1].x) / 2;
+      const midY = (arr[i].y + arr[i + 1].y) / 2;
+      targetCtx.quadraticCurveTo(arr[i].x, arr[i].y, midX, midY);
+    }
+    const last = arr[arr.length - 1];
+    targetCtx.lineTo(last.x, last.y);
+  }
+
+  // TomTec-Style Dynamic Smooth Myocardial Band + Colored Segmental Tracking Beads
+  function drawTomTecStrainBandOnCtx(targetCtx, innerScreenPts, baseThickPx, progress = 0, segStrains = null, showHandles = false, overrideStroke = null, overrideFill = null) {
+    if (!innerScreenPts || innerScreenPts.length < 2) return;
+    const normals = getOutwardNormals(innerScreenPts);
+    const dynamicThickPx = baseThickPx * (1.0 + 0.35 * Math.max(0, Math.min(1, progress)));
+    const outerScreenPts = innerScreenPts.map((p, i) => ({ x: p.x + normals[i].nx * dynamicThickPx, y: p.y + normals[i].ny * dynamicThickPx }));
+
+    targetCtx.save();
+    targetCtx.lineCap = 'round';
+    targetCtx.lineJoin = 'round';
+
+    if (innerScreenPts.length === 37 && Array.isArray(segStrains) && segStrains.length === 6) {
+      for (let s = 0; s < 6; s++) {
+        const iStart = s * 6, iEnd = (s + 1) * 6;
+        const stVal = segStrains[s];
+        const blend = Math.min(1, Math.abs(stVal) / 14);
+        const [rS, gS, bS] = getStrainRgb(stVal);
+        const r = Math.round(48 * (1 - blend) + rS * blend);
+        const g = Math.round(209 * (1 - blend) + gS * blend);
+        const b = Math.round(88 * (1 - blend) + bS * blend);
+
+        targetCtx.beginPath();
+        traceSmoothBezierPath(targetCtx, innerScreenPts.slice(iStart, iEnd + 1), false, true);
+        traceSmoothBezierPath(targetCtx, outerScreenPts.slice(iStart, iEnd + 1), true, false);
+        targetCtx.closePath();
+        targetCtx.fillStyle = `rgba(${r},${g},${b},0.36)`;
+        targetCtx.fill();
+      }
+    } else {
+      targetCtx.beginPath();
+      traceSmoothBezierPath(targetCtx, innerScreenPts, false, true);
+      traceSmoothBezierPath(targetCtx, outerScreenPts, true, false);
+      targetCtx.closePath();
+      targetCtx.fillStyle = overrideFill || 'rgba(100,210,255,0.22)';
+      targetCtx.fill();
+    }
+
+    // Smooth Epicardial Border
+    targetCtx.beginPath();
+    traceSmoothBezierPath(targetCtx, outerScreenPts, false, true);
+    targetCtx.strokeStyle = overrideStroke || 'rgba(255, 69, 58, 0.82)';
+    targetCtx.lineWidth = 1.6;
+    targetCtx.stroke();
+
+    // Smooth Bright Green Endocardial Contour (TomTec Endo Line)
+    targetCtx.beginPath();
+    traceSmoothBezierPath(targetCtx, innerScreenPts, false, true);
+    targetCtx.strokeStyle = overrideStroke || '#30d158';
+    targetCtx.lineWidth = 2.6;
+    targetCtx.stroke();
+
+    // Segmental divider ticks + TomTec-style colored mid-wall tracking beads
+    if (innerScreenPts.length === 37) {
+      [0, 6, 12, 18, 24, 30, 36].forEach(idx => {
+        targetCtx.beginPath();
+        targetCtx.moveTo(innerScreenPts[idx].x, innerScreenPts[idx].y);
+        targetCtx.lineTo(outerScreenPts[idx].x, outerScreenPts[idx].y);
+        targetCtx.strokeStyle = (idx === 0 || idx === 36) ? '#ffd60a' : 'rgba(255,255,255,0.85)';
+        targetCtx.lineWidth = (idx === 0 || idx === 36) ? 2.0 : 1.3;
+        targetCtx.stroke();
+      });
+
+      if (!showHandles && Array.isArray(segStrains)) {
+        const segBeadColors = ['#30d158', '#34c759', '#ffd60a', '#ff9f0a', '#ff6961', '#ff453a'];
+        for (let k = 2; k < 36; k += 3) {
+          const sIdx = Math.min(5, Math.floor(k / 6));
+          const bx = innerScreenPts[k].x + normals[k].nx * (dynamicThickPx * 0.48);
+          const by = innerScreenPts[k].y + normals[k].ny * (dynamicThickPx * 0.48);
+          targetCtx.beginPath();
+          targetCtx.arc(bx, by, 2.3, 0, Math.PI * 2);
+          targetCtx.fillStyle = segBeadColors[sIdx];
+          targetCtx.fill();
+        }
+      }
+    }
+
+    if (showHandles) {
+      for (let i = 0; i < innerScreenPts.length; i += 3) {
+        targetCtx.beginPath();
+        targetCtx.arc(innerScreenPts[i].x, innerScreenPts[i].y, 4.8, 0, Math.PI * 2);
+        targetCtx.fillStyle = (i === 0 || i === 18 || i === 36) ? '#ff375f' : '#ffd60a';
+        targetCtx.fill();
+        targetCtx.strokeStyle = '#111827';
+        targetCtx.lineWidth = 1.5;
+        targetCtx.stroke();
+      }
+    }
+    targetCtx.restore();
+  }
+
+  function renderTomTecBullseyeHeatmap(bCanvas, walls) {
     const bCtx = bCanvas.getContext('2d');
-    const w = bCanvas.width;
-    const h = bCanvas.height;
+    const w = bCanvas.width, h = bCanvas.height;
     bCtx.clearRect(0, 0, w, h);
 
-    const cx = w / 2;
-    const cy = h / 2 + 4;
-    const rMax = 152;
-    const rMidBoundary = 102;
-    const rApicalBoundary = 52;
-
-    // Pixel-level radial + angular bilinear interpolation across the closed 18-segment circle
-    const imgData = bCtx.createImageData(w, h);
-    const data = imgData.data;
+    const cx = w / 2, cy = h / 2 + 4;
+    const rMax = 152, rMidBoundary = 102, rApicalBoundary = 52;
+    const imgData = bCtx.createImageData(w, h), data = imgData.data;
 
     for (let py = 0; py < h; py++) {
       for (let px = 0; px < w; px++) {
-        const dx = px - cx;
-        const dy = py - cy;
-        const r = Math.hypot(dx, dy);
+        const dx = px - cx, dy = py - cy, r = Math.hypot(dx, dy);
         if (r > rMax) continue;
 
-        // Angle normalized so 12 o'clock (Anterior) center is sector 0
         let ang = Math.atan2(dy, dx) - (-Math.PI / 2 - Math.PI / 6);
         while (ang < 0) ang += Math.PI * 2;
         while (ang >= Math.PI * 2) ang -= Math.PI * 2;
 
         const sectorFloat = (ang / (Math.PI * 2)) * 6;
-        const s0 = Math.floor(sectorFloat) % 6;
-        const s1 = (s0 + 1) % 6;
+        const s0 = Math.floor(sectorFloat) % 6, s1 = (s0 + 1) % 6;
         const sFrac = sectorFloat - Math.floor(sectorFloat);
-        // Smooth cosine blend across angular boundaries
         const angBlend = 0.5 * (1 - Math.cos(Math.PI * Math.max(0, Math.min(1, (sFrac - 0.15) / 0.70))));
 
-        // Radial coordinate u in [0, 3]: 0..1 = Apical, 1..2 = Mid, 2..3 = Basal
-        let u;
-        if (r <= rApicalBoundary) u = 0.5 * (r / rApicalBoundary);
-        else if (r <= rMidBoundary) u = 0.5 + ((r - rApicalBoundary) / (rMidBoundary - rApicalBoundary));
-        else u = 1.5 + ((r - rMidBoundary) / (rMax - rMidBoundary));
+        let u = r <= rApicalBoundary ? 0.5 * (r / rApicalBoundary) : (r <= rMidBoundary ? 0.5 + ((r - rApicalBoundary) / (rMidBoundary - rApicalBoundary)) : 1.5 + ((r - rMidBoundary) / (rMax - rMidBoundary)));
         u = Math.max(0, Math.min(2, u));
+        const r0 = Math.floor(u), r1 = Math.min(2, r0 + 1), rFrac = u - r0;
 
-        const r0 = Math.floor(u);
-        const r1 = Math.min(2, r0 + 1);
-        const rFrac = u - r0;
+        const getVal = (wIdx, rIdx) => rIdx === 0 ? walls[wIdx].apical : (rIdx === 1 ? walls[wIdx].mid : walls[wIdx].basal);
+        const v00 = getVal(s0, r0), v10 = getVal(s1, r0), v01 = getVal(s0, r1), v11 = getVal(s1, r1);
+        const valid = [v00, v10, v01, v11].filter(v => v !== null && !isNaN(v));
 
-        const getWallRingVal = (wIdx, ringIdx) => {
-          const wallObj = walls[wIdx];
-          if (ringIdx === 0) return wallObj.apical;
-          if (ringIdx === 1) return wallObj.mid;
-          return wallObj.basal;
-        };
-
-        const v00 = getWallRingVal(s0, r0);
-        const v10 = getWallRingVal(s1, r0);
-        const v01 = getWallRingVal(s0, r1);
-        const v11 = getWallRingVal(s1, r1);
-
-        const validVals = [v00, v10, v01, v11].filter(v => v !== null && !isNaN(v));
         let rgb;
-        if (validVals.length === 0) {
-          rgb = [30, 41, 59];
-        } else {
-          const fallback = validVals.reduce((a, b) => a + b, 0) / validVals.length;
-          const a00 = v00 ?? fallback;
-          const a10 = v10 ?? fallback;
-          const a01 = v01 ?? fallback;
-          const a11 = v11 ?? fallback;
-
-          const topVal = a00 * (1 - angBlend) + a10 * angBlend;
-          const botVal = a01 * (1 - angBlend) + a11 * angBlend;
-          const interpVal = topVal * (1 - rFrac) + botVal * rFrac;
-          rgb = getStrainRgb(interpVal);
+        if (valid.length === 0) rgb = [36, 40, 50];
+        else {
+          const fb = valid.reduce((a, b) => a + b, 0) / valid.length;
+          const topVal = (v00 ?? fb) * (1 - angBlend) + (v10 ?? fb) * angBlend;
+          const botVal = (v01 ?? fb) * (1 - angBlend) + (v11 ?? fb) * angBlend;
+          rgb = getStrainRgb(topVal * (1 - rFrac) + botVal * rFrac);
         }
-
         const idx = (py * w + px) * 4;
-        data[idx] = rgb[0];
-        data[idx + 1] = rgb[1];
-        data[idx + 2] = rgb[2];
-        data[idx + 3] = 255;
+        data[idx] = rgb[0]; data[idx + 1] = rgb[1]; data[idx + 2] = rgb[2]; data[idx + 3] = 255;
       }
     }
     bCtx.putImageData(imgData, 0, 0);
 
-    // Crisp TomTec-style segment grid lines & outer border
     bCtx.strokeStyle = 'rgba(15, 23, 42, 0.78)';
     bCtx.lineWidth = 1.6;
-    [rApicalBoundary, rMidBoundary, rMax].forEach(rad => {
-      bCtx.beginPath();
-      bCtx.arc(cx, cy, rad, 0, Math.PI * 2);
-      bCtx.stroke();
-    });
-
+    [rApicalBoundary, rMidBoundary, rMax].forEach(rad => { bCtx.beginPath(); bCtx.arc(cx, cy, rad, 0, Math.PI * 2); bCtx.stroke(); });
     for (let idx = 0; idx < 6; idx++) {
       const ang = -Math.PI / 2 - Math.PI / 6 + idx * (Math.PI / 3);
-      bCtx.beginPath();
-      bCtx.moveTo(cx, cy);
-      bCtx.lineTo(cx + rMax * Math.cos(ang), cy + rMax * Math.sin(ang));
-      bCtx.stroke();
+      bCtx.beginPath(); bCtx.moveTo(cx, cy); bCtx.lineTo(cx + rMax * Math.cos(ang), cy + rMax * Math.sin(ang)); bCtx.stroke();
     }
 
-    // Segment strain values & anatomical wall labels
     walls.forEach((wallObj, idx) => {
-      const startAng = -Math.PI / 2 - Math.PI / 6 + idx * (Math.PI / 3);
-      const midAng = startAng + Math.PI / 6;
-
-      const ringPositions = [
+      const midAng = -Math.PI / 2 + idx * (Math.PI / 3);
+      [
         { rMid: rApicalBoundary * 0.62, val: wallObj.apical },
         { rMid: (rApicalBoundary + rMidBoundary) / 2, val: wallObj.mid },
         { rMid: (rMidBoundary + rMax) / 2, val: wallObj.basal }
-      ];
-
-      ringPositions.forEach(rp => {
-        const tx = cx + rp.rMid * Math.cos(midAng);
-        const ty = cy + rp.rMid * Math.sin(midAng);
+      ].forEach(rp => {
         bCtx.fillStyle = getStrainTextColor(rp.val);
-        bCtx.font = 'bold 11px sans-serif';
-        bCtx.textAlign = 'center';
-        bCtx.textBaseline = 'middle';
-        bCtx.fillText(rp.val !== null ? `${rp.val.toFixed(1)}` : '—', tx, ty);
+        bCtx.font = '600 11px -apple-system, sans-serif';
+        bCtx.textAlign = 'center'; bCtx.textBaseline = 'middle';
+        bCtx.fillText(rp.val !== null ? `${rp.val.toFixed(1)}` : '—', cx + rp.rMid * Math.cos(midAng), cy + rp.rMid * Math.sin(midAng));
       });
-
-      const lx = cx + (rMax + 20) * Math.cos(midAng);
-      const ly = cy + (rMax + 20) * Math.sin(midAng);
-      bCtx.fillStyle = '#cbd5e1';
-      bCtx.font = 'bold 10px sans-serif';
-      bCtx.textAlign = 'center';
-      bCtx.textBaseline = 'middle';
-      bCtx.fillText(wallObj.name, lx, ly);
+      bCtx.fillStyle = '#d1d1d6'; bCtx.font = '600 10px -apple-system, sans-serif';
+      bCtx.textAlign = 'center'; bCtx.textBaseline = 'middle';
+      bCtx.fillText(wallObj.name, cx + (rMax + 20) * Math.cos(midAng), cy + (rMax + 20) * Math.sin(midAng));
     });
   }
 
@@ -2150,14 +1855,11 @@
 
     const modal = document.createElement('div');
     modal.id = 'echoBullseyeModal';
-    modal.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:570px;max-width:95vw;max-height:90vh;background:#0f172a;border:1px solid #fb7185;border-radius:12px;padding:18px;color:#f8fafc;z-index:2000002;box-shadow:0 20px 50px rgba(0,0,0,0.85);font-family:sans-serif;overflow-y:auto;user-select:text;';
+    modal.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:560px;max-width:95vw;max-height:90vh;background:rgba(22,24,29,0.94);backdrop-filter:blur(26px) saturate(180%);border:1px solid rgba(255,255,255,0.16);border-radius:18px;padding:18px;color:#f5f5f7;z-index:2000002;box-shadow:0 24px 60px rgba(0,0,0,0.8);font-family:-apple-system,BlinkMacSystemFont,sans-serif;overflow-y:auto;user-select:text;';
 
     const summary = computeGlobalStrainSummary();
     const ef = computeEFMetrics();
-
-    const s4 = strainStore['4c'].segPeakStrains;
-    const s2 = strainStore['2c'].segPeakStrains;
-    const s3 = strainStore['3c'].segPeakStrains;
+    const s4 = strainStore['4c'].segPeakStrains, s2 = strainStore['2c'].segPeakStrains, s3 = strainStore['3c'].segPeakStrains;
 
     const walls = [
       { name: 'Anterior', basal: s2 ? s2[5] : null, mid: s2 ? s2[4] : null, apical: s2 ? s2[3] : null },
@@ -2168,1997 +1870,786 @@
       { name: 'AntSept',  basal: s3 ? s3[5] : null, mid: s3 ? s3[4] : null, apical: s3 ? s3[3] : null }
     ];
 
-    const glsText = summary.avgGls !== null ? `${summary.avgGls.toFixed(1)}%` : 'Not Tracked Yet';
-    const perViewGlsHtml = ['4c', '3c', '2c']
-      .map(vk => strainStore[vk])
-      .filter(v => v.glsPeak !== null)
-      .map(v => `${v.title}: <b>${v.glsPeak.toFixed(1)}%</b>`)
-      .join(' | ');
+    const glsText = summary.avgGls !== null ? `${summary.avgGls.toFixed(1)}%` : '—';
+    const perViewGlsHtml = ['4c', '3c', '2c'].map(vk => strainStore[vk]).filter(v => v.glsPeak !== null).map(v => `${v.title}: <b>${v.glsPeak.toFixed(1)}%</b>`).join(' · ');
 
-    let efHtmlLines = [];
-    if (ef.efBiDisk !== null) {
-      efHtmlLines.push(`<strong style="color:#4ade80;font-size:14px;">Biplane EF: ${ef.efBiDisk.toFixed(1)}%</strong> <span style="font-size:11px;color:#cbd5e1;">(EDV ${ef.edvBiDisk.toFixed(0)} mL | ESV ${ef.esvBiDisk.toFixed(0)} mL)</span>`);
-    }
-    if (ef.ef4Disk !== null) {
-      efHtmlLines.push(`<span style="font-size:11px;color:#38bdf8;">4C EF: <b>${ef.ef4Disk.toFixed(1)}%</b> (EDV ${volStore.edv4.volDisk.toFixed(0)} / ESV ${volStore.esv4.volDisk.toFixed(0)} mL)</span>`);
-    }
-    if (ef.ef2Disk !== null) {
-      efHtmlLines.push(`<span style="font-size:11px;color:#38bdf8;">2C EF: <b>${ef.ef2Disk.toFixed(1)}%</b> (EDV ${volStore.edv2.volDisk.toFixed(0)} / ESV ${volStore.esv2.volDisk.toFixed(0)} mL)</span>`);
-    }
-    const efDisplayHtml = efHtmlLines.length > 0 ? efHtmlLines.join('<br>') : '<strong style="color:#94a3b8;">Trace A4C / A2C ED & ES</strong>';
+    const efLines = [];
+    if (ef.efBiDisk !== null) efLines.push(`<strong style="color:#30d158;font-size:14px;">Biplane EF ${ef.efBiDisk.toFixed(1)}%</strong> <span style="font-size:11px;color:#aeaeb2;">(${ef.edvBiDisk.toFixed(0)} / ${ef.esvBiDisk.toFixed(0)} mL)</span>`);
+    if (ef.ef4Disk !== null) efLines.push(`<span style="font-size:11px;color:#64d2ff;">4C EF <b>${ef.ef4Disk.toFixed(1)}%</b> (${volStore.edv4.volDisk.toFixed(0)}/${volStore.esv4.volDisk.toFixed(0)} mL)</span>`);
+    if (ef.ef2Disk !== null) efLines.push(`<span style="font-size:11px;color:#64d2ff;">2C EF <b>${ef.ef2Disk.toFixed(1)}%</b> (${volStore.edv2.volDisk.toFixed(0)}/${volStore.esv2.volDisk.toFixed(0)} mL)</span>`);
+    const efDisplayHtml = efLines.length ? efLines.join('<br>') : '<span style="color:#8e8e93;">Trace A4C / A2C ED & ES</span>';
 
     modal.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #334155;padding-bottom:8px;margin-bottom:10px;">
-        <strong style="color:#fb7185;font-size:15px;">🍩 18-Segment LV Longitudinal Strain Bullseye</strong>
-        <button id="closeBullseyeModal" style="background:#ef4444;border:none;color:white;padding:3px 9px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:bold;">✕</button>
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,0.1);padding-bottom:10px;margin-bottom:12px;">
+        <strong style="font-size:15px;letter-spacing:-0.01em;">18-Segment LV Longitudinal Strain</strong>
+        <button id="closeBullseyeModal" style="background:rgba(255,69,58,0.2);border:1px solid rgba(255,69,58,0.4);color:#ff6961;padding:3px 10px;border-radius:99px;cursor:pointer;font-size:11px;font-weight:600;">✕</button>
       </div>
 
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;background:#1e293b;padding:10px;border-radius:6px;font-size:12px;">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px;background:rgba(255,255,255,0.05);padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,0.08);font-size:12px;">
         <div>
-          <span style="color:#94a3b8;">Global Longitudinal Strain (GLS):</span><br>
-          <strong style="font-size:16px;color:#4ade80;">${glsText}</strong>
-          ${perViewGlsHtml ? `<div style="font-size:11px;color:#e2e8f0;margin-top:3px;">${perViewGlsHtml}</div>` : ''}
+          <span style="color:#8e8e93;font-size:11px;">Global Longitudinal Strain</span><br>
+          <strong style="font-size:20px;color:#30d158;">${glsText}</strong>
+          ${perViewGlsHtml ? `<div style="font-size:11px;color:#d1d1d6;margin-top:3px;">${perViewGlsHtml}</div>` : ''}
         </div>
         <div>
-          <span style="color:#94a3b8;">Simpson's Method of Disks EF:</span><br>
+          <span style="color:#8e8e93;font-size:11px;">Simpson's Method of Disks</span><br>
           ${efDisplayHtml}
         </div>
       </div>
 
-      <div style="display:flex;flex-direction:column;align-items:center;margin-bottom:10px;">
+      <div style="display:flex;flex-direction:column;align-items:center;margin-bottom:12px;">
         <canvas id="bullseyeCanvas" width="380" height="360" style="max-width:100%;"></canvas>
-        <div style="display:flex;align-items:center;gap:6px;font-size:10px;color:#cbd5e1;margin-top:4px;">
-          <span>-22% (High Strain)</span>
-          <div style="width:160px;height:10px;border-radius:3px;background:linear-gradient(90deg, #991b1b 0%, #dc2626 28%, #f87171 52%, #fca5a5 68%, #bae6fd 82%, #38bdf8 92%, #1d4ed8 100%);border:1px solid #475569;"></div>
-          <span>+5% (Low / Dyskinetic)</span>
+        <div style="display:flex;align-items:center;gap:8px;font-size:10.5px;color:#aeaeb2;margin-top:4px;">
+          <span>-22% (High)</span>
+          <div style="width:170px;height:10px;border-radius:99px;background:linear-gradient(90deg, #991b1b 0%, #dc2626 28%, #f87171 52%, #fca5a5 68%, #bae6fd 82%, #38bdf8 92%, #1d4ed8 100%);border:1px solid rgba(255,255,255,0.2);"></div>
+          <span>+5% (Low / Dysk.)</span>
         </div>
       </div>
 
-      <div style="background:#020617;border:1px solid #334155;border-radius:6px;padding:8px;margin-bottom:10px;">
-        <div style="font-size:11px;color:#38bdf8;font-weight:bold;margin-bottom:4px;">📈 Segmental Strain-Time Curves (Systolic Shortening %):</div>
-        <canvas id="strainCurvesCanvas" width="500" height="150" style="width:100%;height:150px;"></canvas>
+      <div style="background:rgba(0,0,0,0.35);border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:10px;margin-bottom:12px;">
+        <div style="font-size:11px;color:#aeaeb2;font-weight:600;margin-bottom:4px;">Segmental Strain Curves (Systolic %)</div>
+        <canvas id="strainCurvesCanvas" width="500" height="145" style="width:100%;height:145px;"></canvas>
       </div>
 
       <div style="display:flex;gap:8px;">
-        <button id="copyStrainBtn" style="flex:1;background:#be123c;border:none;color:white;padding:8px;border-radius:5px;cursor:pointer;font-size:12px;font-weight:bold;">📋 Copy Strain & EF Summary</button>
-        <button id="closeBullseyeBtn" style="flex:1;background:#334155;border:none;color:white;padding:8px;border-radius:5px;cursor:pointer;font-size:12px;">Close</button>
+        <button id="copyStrainBtn" style="flex:1;background:linear-gradient(135deg,#ff375f,#c81e45);border:none;color:#fff;padding:9px;border-radius:10px;cursor:pointer;font-size:12px;font-weight:600;">Copy Strain Summary</button>
+        <button id="closeBullseyeBtn" style="flex:1;background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.12);color:#fff;padding:9px;border-radius:10px;cursor:pointer;font-size:12px;font-weight:500;">Done</button>
       </div>
     `;
-
     document.body.appendChild(modal);
 
-    const bCanvas = document.getElementById('bullseyeCanvas');
-    renderTomTecBullseyeHeatmap(bCanvas, walls, summary.avgGls);
+    renderTomTecBullseyeHeatmap(document.getElementById('bullseyeCanvas'), walls);
 
-    const cCanvas = document.getElementById('strainCurvesCanvas');
-    const cCtx = cCanvas.getContext('2d');
-    const padL = 34, padR = 12, padT = 12, padB = 20;
-    const plotW = cCanvas.width - padL - padR;
-    const plotH = cCanvas.height - padT - padB;
+    const cCanvas = document.getElementById('strainCurvesCanvas'), cCtx = cCanvas.getContext('2d');
+    const padL = 34, padR = 12, padT = 10, padB = 18, plotW = cCanvas.width - padL - padR, plotH = cCanvas.height - padT - padB;
+    const mapY = (val) => padT + ((5 - Math.max(-28, Math.min(5, val))) / 33) * plotH;
 
-    const yMax = 5, yMin = -28;
-    function mapY(val) {
-      const clamped = Math.max(yMin, Math.min(yMax, val));
-      return padT + ((yMax - clamped) / (yMax - yMin)) * plotH;
-    }
-
-    cCtx.strokeStyle = '#334155';
-    cCtx.lineWidth = 1;
+    cCtx.strokeStyle = 'rgba(255,255,255,0.12)'; cCtx.lineWidth = 1;
     [0, -10, -20].forEach(tick => {
       const y = mapY(tick);
-      cCtx.beginPath();
-      cCtx.moveTo(padL, y);
-      cCtx.lineTo(padL + plotW, y);
-      cCtx.stroke();
-      cCtx.fillStyle = '#94a3b8';
-      cCtx.font = '9px monospace';
-      cCtx.textAlign = 'right';
-      cCtx.fillText(`${tick}%`, padL - 4, y + 3);
+      cCtx.beginPath(); cCtx.moveTo(padL, y); cCtx.lineTo(padL + plotW, y); cCtx.stroke();
+      cCtx.fillStyle = '#8e8e93'; cCtx.font = '10px monospace'; cCtx.textAlign = 'right';
+      cCtx.fillText(`${tick}%`, padL - 5, y + 3);
     });
 
-    const curveColors = ['#38bdf8', '#22c55e', '#f59e0b', '#e879f9', '#fb7185', '#2dd4bf'];
+    const curveColors = ['#64d2ff', '#30d158', '#ffd60a', '#bf5af2', '#ff375f', '#ff9f0a'];
     const trackedViews = Object.values(strainStore).filter(v => Array.isArray(v.segCurves));
     if (trackedViews.length === 0) {
-      cCtx.fillStyle = '#64748b';
-      cCtx.font = '11px sans-serif';
-      cCtx.textAlign = 'center';
-      cCtx.fillText('Trace ED & ES and click ⚡ Track on A4C, A2C, or A3C to populate curves', cCanvas.width / 2, cCanvas.height / 2);
+      cCtx.fillStyle = '#8e8e93'; cCtx.font = '11px -apple-system,sans-serif'; cCtx.textAlign = 'center';
+      cCtx.fillText('Trace ED & ES and click Track on A4C, A2C, or A3C', cCanvas.width / 2, cCanvas.height / 2);
     } else {
       trackedViews.forEach(v => {
         v.segCurves.forEach((arr, sIdx) => {
           if (!arr || arr.length < 2) return;
           cCtx.beginPath();
           arr.forEach((val, fIdx) => {
-            const x = padL + (fIdx / (arr.length - 1)) * plotW;
-            const y = mapY(val);
-            if (fIdx === 0) cCtx.moveTo(x, y);
-            else cCtx.lineTo(x, y);
+            const x = padL + (fIdx / (arr.length - 1)) * plotW, y = mapY(val);
+            if (fIdx === 0) cCtx.moveTo(x, y); else cCtx.lineTo(x, y);
           });
-          cCtx.strokeStyle = curveColors[sIdx % curveColors.length];
-          cCtx.lineWidth = 1.6;
-          cCtx.stroke();
+          cCtx.strokeStyle = curveColors[sIdx % curveColors.length]; cCtx.lineWidth = 1.7; cCtx.stroke();
         });
       });
     }
 
     document.getElementById('copyStrainBtn').onclick = async () => {
-      const lines = [
-        'LV Longitudinal Strain & Simpson EF Summary',
-        '==========================================='
-      ];
-      ['4c', '3c', '2c'].forEach(vk => {
-        const v = strainStore[vk];
-        if (v.glsPeak !== null) {
-          lines.push(`${v.title} GLS: ${v.glsPeak.toFixed(1)}%`);
-        }
-      });
+      const lines = ['LV Longitudinal Strain Summary', '=============================='];
+      ['4c', '3c', '2c'].forEach(vk => { const v = strainStore[vk]; if (v.glsPeak !== null) lines.push(`${v.title} GLS: ${v.glsPeak.toFixed(1)}%`); });
       lines.push(`Global Longitudinal Strain (GLS): ${glsText}`);
-      if (ef.efBiDisk !== null) {
-        lines.push(`Biplane Simpson EF: ${ef.efBiDisk.toFixed(1)}% (EDV ${ef.edvBiDisk.toFixed(1)} mL | ESV ${ef.esvBiDisk.toFixed(1)} mL)`);
-      }
-      if (ef.ef4Disk !== null) {
-        lines.push(`4C Simpson EF: ${ef.ef4Disk.toFixed(1)}% (EDV ${volStore.edv4.volDisk.toFixed(1)} mL | ESV ${volStore.esv4.volDisk.toFixed(1)} mL)`);
-      }
-      if (ef.ef2Disk !== null) {
-        lines.push(`2C Simpson EF: ${ef.ef2Disk.toFixed(1)}% (EDV ${volStore.edv2.volDisk.toFixed(1)} mL | ESV ${volStore.esv2.volDisk.toFixed(1)} mL)`);
-      }
+      if (ef.efBiDisk !== null) lines.push(`Biplane Simpson EF: ${ef.efBiDisk.toFixed(1)}% (EDV ${ef.edvBiDisk.toFixed(1)} mL | ESV ${ef.esvBiDisk.toFixed(1)} mL)`);
+      if (ef.ef4Disk !== null) lines.push(`4C Simpson EF: ${ef.ef4Disk.toFixed(1)}% (EDV ${volStore.edv4.volDisk.toFixed(1)} mL | ESV ${volStore.esv4.volDisk.toFixed(1)} mL)`);
+      if (ef.ef2Disk !== null) lines.push(`2C Simpson EF: ${ef.ef2Disk.toFixed(1)}% (EDV ${volStore.edv2.volDisk.toFixed(1)} mL | ESV ${volStore.esv2.volDisk.toFixed(1)} mL)`);
       lines.push('');
       ['4c', '3c', '2c'].forEach(vk => {
         const v = strainStore[vk];
-        if (v.glsPeak !== null) {
-          lines.push(`${v.title} Segments:`);
-          v.segNames.forEach((nm, i) => lines.push(`  - ${nm}: ${v.segPeakStrains[i].toFixed(1)}%`));
-        }
+        if (v.glsPeak !== null) { lines.push(`${v.title} Segments:`); v.segNames.forEach((nm, i) => lines.push(`  - ${nm}: ${v.segPeakStrains[i].toFixed(1)}%`)); }
       });
-      const txt = lines.join('\n');
-      try { await navigator.clipboard.writeText(txt); } catch (_) {}
+      try { await navigator.clipboard.writeText(lines.join('\n')); } catch (_) {}
       const btn = document.getElementById('copyStrainBtn');
-      btn.textContent = '✅ Copied!';
-      setTimeout(() => { if (btn) btn.textContent = '📋 Copy Strain & EF Summary'; }, 1500);
+      btn.textContent = '✓ Copied';
+      setTimeout(() => { if (btn) btn.textContent = 'Copy Strain Summary'; }, 1500);
     };
 
     document.getElementById('closeBullseyeModal').onclick = () => modal.remove();
     document.getElementById('closeBullseyeBtn').onclick = () => modal.remove();
   }
 
-  document.getElementById('btnOpenBullseye').onclick = (e) => {
-    e.stopPropagation();
-    showStrainBullseyeModal();
-  };
+  document.getElementById('btnOpenBullseye').onclick = (e) => { e.stopPropagation(); showStrainBullseyeModal(); };
 
   ['4c', '2c', '3c'].forEach(vk => {
     document.getElementById(`lblStrain${vk}`).onclick = (e) => {
       e.stopPropagation();
       const v = strainStore[vk];
       if (v.glsPeak !== null) {
-        const segHtml = v.segNames.map((nm, i) => `• ${nm}: <strong>${v.segPeakStrains[i].toFixed(1)}%</strong>`).join('<br>');
-        st(`🍩 <strong style="color:#fb7185;">${v.title} GLS: ${v.glsPeak.toFixed(1)}%</strong><br>${segHtml}`);
+        st(`<strong style="color:#ff375f;">${v.title} GLS: ${v.glsPeak.toFixed(1)}%</strong><br>` + v.segNames.map((nm, i) => `• ${nm}: <strong>${v.segPeakStrains[i].toFixed(1)}%</strong>`).join('<br>'));
       } else {
-        st(`🍩 <strong>${v.title} Strain</strong>: Click <strong>ED</strong> on end-diastolic frame, trace annulus → apex → annulus, then repeat for <strong>ES</strong> and click <strong>⚡ Track</strong>.`);
+        st(`<strong>${v.title}</strong>: Click <strong>ED</strong>, trace annulus → apex → annulus, repeat on <strong>ES</strong>, then click <strong>Track</strong>.`);
       }
     };
-
     document.getElementById(`btnStrain${vk}Ed`).onclick = (e) => {
-      e.stopPropagation();
-      clickOsimisPause();
-      stopStrainLoop();
+      e.stopPropagation(); clickOsimisPause(); stopStrainLoop();
       mode = `strain_${vk}_ed`;
       drawnShapes.forEach(s => { if (s.tag === `strain${vk}_es`) s.visible = false; });
-      setActiveButton(`btnStrain${vk}Ed`, `${strainStore[vk].title} ED Trace: Click points along endocardium (annulus → apex → annulus), then tap ✅ Finish Trace or double-click.`);
+      setActiveButton(`btnStrain${vk}Ed`, `${strainStore[vk].title} ED: Click along endocardium (annulus → apex → annulus), then double-click or tap Finish.`);
     };
-
     document.getElementById(`btnStrain${vk}Es`).onclick = (e) => {
-      e.stopPropagation();
-      clickOsimisPause();
-      stopStrainLoop();
+      e.stopPropagation(); clickOsimisPause(); stopStrainLoop();
       mode = `strain_${vk}_es`;
       drawnShapes.forEach(s => { if (s.tag === `strain${vk}_ed`) s.visible = false; });
-      setActiveButton(`btnStrain${vk}Es`, `${strainStore[vk].title} ES Trace: Scroll to ES frame, trace endocardium, then tap ✅ Finish Trace or double-click.`);
+      setActiveButton(`btnStrain${vk}Es`, `${strainStore[vk].title} ES: Scroll to ES frame, trace endocardium, then double-click or tap Finish.`);
     };
-
-    document.getElementById(`btnStrain${vk}Track`).onclick = (e) => {
-      e.stopPropagation();
-      runStrainTrackingForView(vk);
-    };
-
-    document.getElementById(`btnClearStrain${vk}`).onclick = (e) => {
-      e.stopPropagation();
-      clearStrainView(vk);
-    };
+    document.getElementById(`btnStrain${vk}Track`).onclick = (e) => { e.stopPropagation(); runStrainTrackingForView(vk); };
+    document.getElementById(`btnClearStrain${vk}`).onclick = (e) => { e.stopPropagation(); clearStrainView(vk); };
   });
 
-  // TomTec-Style Dynamic Myocardial Band Renderer:
-  // - Inner green endocardial contour
-  // - Dynamic systolic wall thickening (outer ROI widens ~35% from ED to ES)
-  // - Per-segment live color tinting (green at ED -> red as each segment shortens) + crisp segmental divider ticks
-  function drawTomTecStrainBandOnCtx(targetCtx, innerScreenPts, baseThickPx, progress = 0, segStrains = null, showHandles = false, overrideStroke = null, overrideFill = null) {
-    if (!innerScreenPts || innerScreenPts.length < 2) return;
-    const normals = getOutwardNormals(innerScreenPts);
-
-    // Dynamic systolic myocardial thickening (incompressibility: radial thickness increases ~35% toward ES)
-    const dynamicThickPx = baseThickPx * (1.0 + 0.35 * Math.max(0, Math.min(1, progress)));
-
-    const outerScreenPts = innerScreenPts.map((p, i) => ({
-      x: p.x + normals[i].nx * dynamicThickPx,
-      y: p.y + normals[i].ny * dynamicThickPx
-    }));
-
-    if (innerScreenPts.length === 37 && Array.isArray(segStrains) && segStrains.length === 6) {
-      for (let s = 0; s < 6; s++) {
-        const iStart = s * 6;
-        const iEnd = (s + 1) * 6;
-        const stVal = segStrains[s];
-        // Smooth transition from green (0%) to TomTec strain color as shortening develops
-        const blendFactor = Math.min(1, Math.abs(stVal) / 14);
-        const [rS, gS, bS] = getStrainRgb(stVal);
-        const r = Math.round(34 * (1 - blendFactor) + rS * blendFactor);
-        const g = Math.round(197 * (1 - blendFactor) + gS * blendFactor);
-        const b = Math.round(94 * (1 - blendFactor) + bS * blendFactor);
-
-        targetCtx.beginPath();
-        for (let k = iStart; k <= iEnd; k++) {
-          if (k === iStart) targetCtx.moveTo(innerScreenPts[k].x, innerScreenPts[k].y);
-          else targetCtx.lineTo(innerScreenPts[k].x, innerScreenPts[k].y);
-        }
-        for (let k = iEnd; k >= iStart; k--) {
-          targetCtx.lineTo(outerScreenPts[k].x, outerScreenPts[k].y);
-        }
-        targetCtx.closePath();
-        targetCtx.fillStyle = `rgba(${r},${g},${b},0.34)`;
-        targetCtx.fill();
-      }
-    } else {
-      targetCtx.beginPath();
-      innerScreenPts.forEach((p, i) => i === 0 ? targetCtx.moveTo(p.x, p.y) : targetCtx.lineTo(p.x, p.y));
-      for (let i = outerScreenPts.length - 1; i >= 0; i--) {
-        targetCtx.lineTo(outerScreenPts[i].x, outerScreenPts[i].y);
-      }
-      targetCtx.closePath();
-      targetCtx.fillStyle = overrideFill || 'rgba(56,189,248,0.22)';
-      targetCtx.fill();
-    }
-
-    // Outer epicardial ROI border
-    targetCtx.beginPath();
-    outerScreenPts.forEach((p, i) => i === 0 ? targetCtx.moveTo(p.x, p.y) : targetCtx.lineTo(p.x, p.y));
-    targetCtx.strokeStyle = overrideStroke || 'rgba(248, 113, 113, 0.85)';
-    targetCtx.lineWidth = 1.5;
-    targetCtx.stroke();
-
-    // Inner bright green endocardial contour (TomTec Endo line)
-    targetCtx.beginPath();
-    innerScreenPts.forEach((p, i) => i === 0 ? targetCtx.moveTo(p.x, p.y) : targetCtx.lineTo(p.x, p.y));
-    targetCtx.strokeStyle = overrideStroke || '#22c55e';
-    targetCtx.lineWidth = 2.4;
-    targetCtx.stroke();
-
-    // Crisp segmental divider ticks & annular/apical anchor markers
-    if (innerScreenPts.length === 37) {
-      [0, 6, 12, 18, 24, 30, 36].forEach(idx => {
-        targetCtx.beginPath();
-        targetCtx.moveTo(innerScreenPts[idx].x, innerScreenPts[idx].y);
-        targetCtx.lineTo(outerScreenPts[idx].x, outerScreenPts[idx].y);
-        targetCtx.strokeStyle = (idx === 0 || idx === 36) ? '#fbbf24' : 'rgba(255,255,255,0.9)';
-        targetCtx.lineWidth = (idx === 0 || idx === 36) ? 2.0 : 1.4;
-        targetCtx.stroke();
-      });
-    }
-
-    if (showHandles) {
-      for (let i = 0; i < innerScreenPts.length; i += 3) {
-        targetCtx.beginPath();
-        targetCtx.arc(innerScreenPts[i].x, innerScreenPts[i].y, 4.5, 0, Math.PI * 2);
-        targetCtx.fillStyle = '#f59e0b';
-        targetCtx.fill();
-        targetCtx.strokeStyle = '#0f172a';
-        targetCtx.lineWidth = 1.5;
-        targetCtx.stroke();
-      }
-    }
-  }
-
+  // =========================================================================
+  // 4. VOLUMES, DOPPLER & REPORT ENGINE
+  // =========================================================================
   function computePolygonAreaPx(points) {
     if (!points || points.length < 3) return 0;
-    let areaPx = 0;
-    for (let i = 0; i < points.length; i++) {
-      let j = (i + 1) % points.length;
-      areaPx += points[i].x * points[j].y;
-      areaPx -= points[j].x * points[i].y;
-    }
-    return Math.abs(areaPx) / 2;
+    let a = 0;
+    for (let i = 0; i < points.length; i++) { const j = (i + 1) % points.length; a += points[i].x * points[j].y - points[j].x * points[i].y; }
+    return Math.abs(a) / 2;
   }
 
   function getChordDiameterPxAtStation(polyPts, pStart, pEnd, t) {
     if (!polyPts || polyPts.length < 3 || !pStart || !pEnd) return 0;
-    const dx = pEnd.x - pStart.x;
-    const dy = pEnd.y - pStart.y;
-    const len = Math.hypot(dx, dy);
+    const dx = pEnd.x - pStart.x, dy = pEnd.y - pStart.y, len = Math.hypot(dx, dy);
     if (len < 1e-6) return 0;
-
-    const ux = dx / len;
-    const uy = dy / len;
-    const nx = -uy;
-    const ny = ux;
-
-    const sx = pStart.x + dx * t;
-    const sy = pStart.y + dy * t;
-
-    const coordsAlongN = [];
-    const nPoly = polyPts.length;
-
-    for (let i = 0; i < nPoly; i++) {
-      const a = polyPts[i];
-      const b = polyPts[(i + 1) % nPoly];
-      const da = (a.x - sx) * ux + (a.y - sy) * uy;
-      const db = (b.x - sx) * ux + (b.y - sy) * uy;
-
+    const ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
+    const sx = pStart.x + dx * t, sy = pStart.y + dy * t;
+    const coords = [];
+    for (let i = 0; i < polyPts.length; i++) {
+      const a = polyPts[i], b = polyPts[(i + 1) % polyPts.length];
+      const da = (a.x - sx) * ux + (a.y - sy) * uy, db = (b.x - sx) * ux + (b.y - sy) * uy;
       if ((da <= 0 && db >= 0) || (db <= 0 && da >= 0)) {
-        const denom = da - db;
-        const alpha = Math.abs(denom) > 1e-6 ? Math.min(1, Math.max(0, da / denom)) : 0;
-        const ix = a.x + (b.x - a.x) * alpha;
-        const iy = a.y + (b.y - a.y) * alpha;
-        const sCoord = (ix - sx) * nx + (iy - sy) * ny;
-
-        if (!coordsAlongN.some(existing => Math.abs(existing - sCoord) < 1.5)) {
-          coordsAlongN.push(sCoord);
-        }
+        const denom = da - db, alpha = Math.abs(denom) > 1e-6 ? Math.min(1, Math.max(0, da / denom)) : 0;
+        const sc = (a.x + (b.x - a.x) * alpha - sx) * nx + (a.y + (b.y - a.y) * alpha - sy) * ny;
+        if (!coords.some(e => Math.abs(e - sc) < 1.5)) coords.push(sc);
       }
     }
-
-    if (coordsAlongN.length < 2) return 0;
-    coordsAlongN.sort((a, b) => a - b);
-    return Math.abs(coordsAlongN[coordsAlongN.length - 1] - coordsAlongN[0]);
+    if (coords.length < 2) return 0;
+    coords.sort((a, b) => a - b);
+    return Math.abs(coords[coords.length - 1] - coords[0]);
   }
 
   function computeDisksVolumeCm3(polyPts, lenPts, pxToCm, numDisks = 20) {
     if (!polyPts || polyPts.length < 3 || !lenPts || lenPts.length < 2 || !pxToCm) return null;
-    const pxLen = Math.hypot(lenPts[1].x - lenPts[0].x, lenPts[1].y - lenPts[0].y);
-    const lengthCm = pxLen * pxToCm;
+    const lengthCm = Math.hypot(lenPts[1].x - lenPts[0].x, lenPts[1].y - lenPts[0].y) * pxToCm;
     if (lengthCm <= 0) return null;
-
-    const hCm = lengthCm / numDisks;
-    let sumDiamSqCm2 = 0;
-    const diamsCm = [];
-
+    const hCm = lengthCm / numDisks, diamsCm = [];
+    let sumSq = 0;
     for (let k = 0; k < numDisks; k++) {
-      const t = (k + 0.5) / numDisks;
-      const dPx = getChordDiameterPxAtStation(polyPts, lenPts[0], lenPts[1], t);
-      const dCm = dPx * pxToCm;
-      diamsCm.push(dCm);
-      sumDiamSqCm2 += dCm * dCm;
+      const dCm = getChordDiameterPxAtStation(polyPts, lenPts[0], lenPts[1], (k + 0.5) / numDisks) * pxToCm;
+      diamsCm.push(dCm); sumSq += dCm * dCm;
     }
-
-    const volMl = (Math.PI / 4) * hCm * sumDiamSqCm2;
-    return { volMl, lengthCm, diamsCm, hCm };
+    return { volMl: (Math.PI / 4) * hCm * sumSq, lengthCm, diamsCm, hCm };
   }
 
-  function computeBiplaneDisksVolumeCm3(disk4c, disk2c, numDisks = 20) {
-    if (!disk4c || !disk2c || !disk4c.diamsCm || !disk2c.diamsCm) return null;
-    const meanLengthCm = (disk4c.lengthCm + disk2c.lengthCm) / 2;
-    const hCm = meanLengthCm / numDisks;
-    let sumAbCm2 = 0;
-
-    for (let k = 0; k < numDisks; k++) {
-      const aCm = disk4c.diamsCm[k] || 0;
-      const bCm = disk2c.diamsCm[k] || 0;
-      sumAbCm2 += aCm * bCm;
-    }
-
-    return (Math.PI / 4) * hCm * sumAbCm2;
+  function computeBiplaneDisksVolumeCm3(d4, d2, numDisks = 20) {
+    if (!d4 || !d2 || !d4.diamsCm || !d2.diamsCm) return null;
+    const hCm = ((d4.lengthCm + d2.lengthCm) / 2) / numDisks;
+    let sum = 0;
+    for (let k = 0; k < numDisks; k++) sum += (d4.diamsCm[k] || 0) * (d2.diamsCm[k] || 0);
+    return (Math.PI / 4) * hCm * sum;
   }
 
   function computeSingleAreaLengthCm3(tag, areaCm2, lengthCm) {
     if (areaCm2 === null || lengthCm === null || lengthCm <= 0) return null;
-    if (tag === 'atrial') {
-      return (8 * Math.pow(areaCm2, 2)) / (3 * Math.PI * lengthCm);
-    }
-    return (0.85 * Math.pow(areaCm2, 2)) / lengthCm;
+    return tag === 'atrial' ? (8 * areaCm2 * areaCm2) / (3 * Math.PI * lengthCm) : (0.85 * areaCm2 * areaCm2) / lengthCm;
   }
 
-  function computeVtiHemodynamics(points, vScaleOverride, tScaleOverride, bYOverride) {
+  function computeVtiHemodynamics(points, vScale = 1.0, tScale = 0.01, bYOverride = null) {
     if (!points || points.length < 3) return null;
-
-    let vScale = vScaleOverride != null ? vScaleOverride : 1.0;
-    let tScale = tScaleOverride != null ? tScaleOverride : 0.01;
-
-    const minY = Math.min(...points.map(p => p.y));
-    const maxY = Math.max(...points.map(p => p.y));
-    let bY = (bYOverride != null && bYOverride >= minY - 15 && bYOverride <= maxY + 15)
-      ? bYOverride
-      : ((Math.abs(points[0].y - minY) < Math.abs(points[0].y - maxY)) ? minY : maxY);
-
-    let areaPx = computePolygonAreaPx(points);
-    let vtiCm = areaPx * vScale * tScale;
-
-    let maxVel = 0;
-    let minX = Infinity;
-    let maxX = -Infinity;
-
-    for (let i = 0; i < points.length; i++) {
-      let v = Math.abs(points[i].y - bY) * vScale;
+    const minY = Math.min(...points.map(p => p.y)), maxY = Math.max(...points.map(p => p.y));
+    const bY = (bYOverride != null && bYOverride >= minY - 15 && bYOverride <= maxY + 15) ? bYOverride : ((Math.abs(points[0].y - minY) < Math.abs(points[0].y - maxY)) ? minY : maxY);
+    const vtiCm = computePolygonAreaPx(points) * vScale * tScale;
+    let maxVel = 0, minX = Infinity, maxX = -Infinity;
+    points.forEach(p => {
+      const v = Math.abs(p.y - bY) * vScale;
       if (v > maxVel) maxVel = v;
-      if (points[i].x < minX) minX = points[i].x;
-      if (points[i].x > maxX) maxX = points[i].x;
-    }
-
-    let totalTimeSec = Math.abs(maxX - minX) * tScale;
-    let vMean = totalTimeSec > 0 ? vtiCm / totalTimeSec : 0;
-    let peakGradient = 4 * Math.pow(maxVel / 100, 2);
-    let meanGradient = 4 * Math.pow(vMean / 100, 2);
-
-    return {
-      vtiCm: vtiCm,
-      vMax: maxVel,
-      vMean: vMean,
-      peakPg: peakGradient,
-      meanPg: meanGradient
-    };
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+    });
+    const totalTimeSec = Math.abs(maxX - minX) * tScale;
+    const vMean = totalTimeSec > 0 ? vtiCm / totalTimeSec : 0;
+    return { vtiCm, vMax: maxVel, vMean, peakPg: 4 * Math.pow(maxVel / 100, 2), meanPg: 4 * Math.pow(vMean / 100, 2) };
   }
 
-  function computeTwoLinePht(peakLinePts, slopeLinePts, vScaleOverride, tScaleOverride) {
-    let tScale = tScaleOverride != null ? tScaleOverride : 0.01;
-    let vScale = vScaleOverride != null ? vScaleOverride : 1.0;
-
-    let vMaxPx = Math.abs(peakLinePts[1].y - peakLinePts[0].y);
-    let vMax = vMaxPx * vScale;
-    let peakPg = 4 * Math.pow(vMax / 100, 2);
-
-    let dtSlopeMs = Math.abs(slopeLinePts[1].x - slopeLinePts[0].x) * tScale * 1000;
-    let dvSlope = Math.abs(slopeLinePts[1].y - slopeLinePts[0].y) * vScale;
-
-    let vHalfPressure = vMax * (1 - Math.SQRT1_2);
-    let effectiveDv = Math.max(dvSlope, 0.25);
-    let msPerCmSec = dtSlopeMs / effectiveDv;
-
-    let phtMs = msPerCmSec * Math.max(vHalfPressure, 5);
-    let dtFullMs = msPerCmSec * Math.max(vMax, 10);
-    let mva = phtMs > 0 ? (220 / phtMs).toFixed(2) : "N/A";
-
-    return { phtMs, dtMs: dtFullMs, mva, vMax, peakPg };
+  function computeTwoLinePht(peakLinePts, slopeLinePts, vScale = 1.0, tScale = 0.01) {
+    const vMax = Math.abs(peakLinePts[1].y - peakLinePts[0].y) * vScale;
+    const peakPg = 4 * Math.pow(vMax / 100, 2);
+    const dtSlopeMs = Math.abs(slopeLinePts[1].x - slopeLinePts[0].x) * tScale * 1000;
+    const dvSlope = Math.max(Math.abs(slopeLinePts[1].y - slopeLinePts[0].y) * vScale, 0.25);
+    const msPerCmSec = dtSlopeMs / dvSlope;
+    const phtMs = msPerCmSec * Math.max(vMax * (1 - Math.SQRT1_2), 5);
+    const dtMs = msPerCmSec * Math.max(vMax, 10);
+    return { phtMs, dtMs, mva: phtMs > 0 ? (220 / phtMs).toFixed(2) : "N/A", vMax, peakPg };
   }
 
   function formatPhtReadout(m) {
-    return `📊 PHT: <strong>${m.phtMs.toFixed(0)} ms</strong> | DT: ${m.dtMs.toFixed(0)} ms | MVA: <strong>${m.mva} cm²</strong><br>• Vmax: <strong>${m.vMax.toFixed(0)} cm/s</strong> | Peak PG: <strong>${m.peakPg.toFixed(0)} mmHg</strong>`;
+    return `PHT: <strong>${m.phtMs.toFixed(0)} ms</strong> | DT: ${m.dtMs.toFixed(0)} ms | MVA: <strong>${m.mva} cm²</strong><br>Vmax: <strong>${m.vMax.toFixed(0)} cm/s</strong> | Peak PG: <strong>${m.peakPg.toFixed(0)} mmHg</strong>`;
   }
 
-  function formatSimpsonCopyBlock(edvVal, esvVal, efVal, labelPrefix = '') {
-    const edvTxt = edvVal !== null ? `${edvVal.toFixed(1)} mL` : '---';
-    const esvTxt = esvVal !== null ? `${esvVal.toFixed(1)} mL` : '---';
-    const efTxt = efVal !== null ? `${efVal.toFixed(1)}%` : '---';
-    const head = labelPrefix ? `EF using Simpson's method (method of disks) [${labelPrefix}]` : `EF using Simpson's method (method of disks)`;
-    return `${head}<br>EDV: ${edvTxt}  |  ESV: ${esvTxt}  |  EF: ${efTxt}`;
+  function formatSimpsonCopyBlock(edv, esv, ef, prefix = '') {
+    return `Simpson EF${prefix ? ` [${prefix}]` : ''}: EDV ${edv != null ? edv.toFixed(1) : '---'} mL | ESV ${esv != null ? esv.toFixed(1) : '---'} mL | <strong>EF ${ef != null ? ef.toFixed(1) : '---'}%</strong>`;
   }
 
   function computeEFMetrics() {
-    let res = {
-      ef4Disk: null, sv4Disk: null,
-      ef4Al: null, sv4Al: null,
-      ef2Disk: null, sv2Disk: null,
-      ef2Al: null, sv2Al: null,
-      edvBiDisk: null, esvBiDisk: null, svBiDisk: null, efBiDisk: null,
-      edvBiAl: null, esvBiAl: null, svBiAl: null, efBiAl: null
-    };
-
-    if (volStore.edv4.volDisk !== null && volStore.esv4.volDisk !== null && volStore.edv4.volDisk > 0.5 && volStore.esv4.volDisk > 0.5) {
-      res.sv4Disk = volStore.edv4.volDisk - volStore.esv4.volDisk;
-      res.ef4Disk = (res.sv4Disk / volStore.edv4.volDisk) * 100;
+    const r = { ef4Disk: null, sv4Disk: null, ef4Al: null, sv4Al: null, ef2Disk: null, sv2Disk: null, ef2Al: null, sv2Al: null, edvBiDisk: null, esvBiDisk: null, svBiDisk: null, efBiDisk: null, edvBiAl: null, esvBiAl: null, svBiAl: null, efBiAl: null };
+    if (volStore.edv4.volDisk > 0.5 && volStore.esv4.volDisk > 0.5) { r.sv4Disk = volStore.edv4.volDisk - volStore.esv4.volDisk; r.ef4Disk = (r.sv4Disk / volStore.edv4.volDisk) * 100; }
+    if (volStore.edv4.volAreaLen > 0.5 && volStore.esv4.volAreaLen > 0.5) { r.sv4Al = volStore.edv4.volAreaLen - volStore.esv4.volAreaLen; r.ef4Al = (r.sv4Al / volStore.edv4.volAreaLen) * 100; }
+    if (volStore.edv2.volDisk > 0.5 && volStore.esv2.volDisk > 0.5) { r.sv2Disk = volStore.edv2.volDisk - volStore.esv2.volDisk; r.ef2Disk = (r.sv2Disk / volStore.edv2.volDisk) * 100; }
+    if (volStore.edv2.volAreaLen > 0.5 && volStore.esv2.volAreaLen > 0.5) { r.sv2Al = volStore.edv2.volAreaLen - volStore.esv2.volAreaLen; r.ef2Al = (r.sv2Al / volStore.edv2.volAreaLen) * 100; }
+    if (r.ef4Disk !== null && r.ef2Disk !== null && volStore.edv4.disk && volStore.edv2.disk && volStore.esv4.disk && volStore.esv2.disk) {
+      r.edvBiDisk = computeBiplaneDisksVolumeCm3(volStore.edv4.disk, volStore.edv2.disk, 20);
+      r.esvBiDisk = computeBiplaneDisksVolumeCm3(volStore.esv4.disk, volStore.esv2.disk, 20);
+      r.svBiDisk = r.edvBiDisk - r.esvBiDisk;
+      r.efBiDisk = r.edvBiDisk > 0.5 ? (r.svBiDisk / r.edvBiDisk) * 100 : null;
     }
-    if (volStore.edv4.volAreaLen !== null && volStore.esv4.volAreaLen !== null && volStore.edv4.volAreaLen > 0.5 && volStore.esv4.volAreaLen > 0.5) {
-      res.sv4Al = volStore.edv4.volAreaLen - volStore.esv4.volAreaLen;
-      res.ef4Al = (res.sv4Al / volStore.edv4.volAreaLen) * 100;
+    if (r.ef4Al !== null && r.ef2Al !== null && volStore.edv4.length && volStore.edv2.length && volStore.esv4.length && volStore.esv2.length) {
+      const mEd = (volStore.edv4.length + volStore.edv2.length) / 2, mEs = (volStore.esv4.length + volStore.esv2.length) / 2;
+      r.edvBiAl = (0.85 * volStore.edv4.area * volStore.edv2.area) / mEd;
+      r.esvBiAl = (0.85 * volStore.esv4.area * volStore.esv2.area) / mEs;
+      r.svBiAl = r.edvBiAl - r.esvBiAl;
+      r.efBiAl = r.edvBiAl > 0.5 ? (r.svBiAl / r.edvBiAl) * 100 : null;
     }
-
-    if (volStore.edv2.volDisk !== null && volStore.esv2.volDisk !== null && volStore.edv2.volDisk > 0.5 && volStore.esv2.volDisk > 0.5) {
-      res.sv2Disk = volStore.edv2.volDisk - volStore.esv2.volDisk;
-      res.ef2Disk = (res.sv2Disk / volStore.edv2.volDisk) * 100;
-    }
-    if (volStore.edv2.volAreaLen !== null && volStore.esv2.volAreaLen !== null && volStore.edv2.volAreaLen > 0.5 && volStore.esv2.volAreaLen > 0.5) {
-      res.sv2Al = volStore.edv2.volAreaLen - volStore.esv2.volAreaLen;
-      res.ef2Al = (res.sv2Al / volStore.edv2.volAreaLen) * 100;
-    }
-
-    if (
-      res.ef4Disk !== null && res.ef2Disk !== null &&
-      volStore.edv4.disk && volStore.edv2.disk &&
-      volStore.esv4.disk && volStore.esv2.disk
-    ) {
-      res.edvBiDisk = computeBiplaneDisksVolumeCm3(volStore.edv4.disk, volStore.edv2.disk, 20);
-      res.esvBiDisk = computeBiplaneDisksVolumeCm3(volStore.esv4.disk, volStore.esv2.disk, 20);
-      res.svBiDisk = res.edvBiDisk - res.esvBiDisk;
-      res.efBiDisk = res.edvBiDisk > 0.5 ? (res.svBiDisk / res.edvBiDisk) * 100 : null;
-    }
-
-    if (
-      res.ef4Al !== null && res.ef2Al !== null &&
-      volStore.edv4.area !== null && volStore.edv2.area !== null &&
-      volStore.esv4.area !== null && volStore.esv2.area !== null &&
-      volStore.edv4.length !== null && volStore.edv2.length !== null &&
-      volStore.esv4.length !== null && volStore.esv2.length !== null
-    ) {
-      const meanLenEdv = (volStore.edv4.length + volStore.edv2.length) / 2;
-      const meanLenEsv = (volStore.esv4.length + volStore.esv2.length) / 2;
-      res.edvBiAl = meanLenEdv > 0 ? (0.85 * volStore.edv4.area * volStore.edv2.area) / meanLenEdv : null;
-      res.esvBiAl = meanLenEsv > 0 ? (0.85 * volStore.esv4.area * volStore.esv2.area) / meanLenEsv : null;
-      if (res.edvBiAl !== null && res.esvBiAl !== null) {
-        res.svBiAl = res.edvBiAl - res.esvBiAl;
-        res.efBiAl = res.edvBiAl > 0.5 ? (res.svBiAl / res.edvBiAl) * 100 : null;
-      }
-    }
-
-    return res;
+    return r;
   }
 
   function recordVolumeHistory(tag, entry) {
-    if (!entry || entry.volDisk === null || entry.volAreaLen === null || entry.area === null || entry.length === null) return;
-    const labelMap = {
-      edv4: 'EDV 4C',
-      edv2: 'EDV 2C',
-      esv4: 'ESV 4C',
-      esv2: 'ESV 2C',
-      atrial: 'Atrial Volume'
-    };
-    const existingIdx = volHistory.findIndex(item => item.tag === tag);
-    const record = {
-      tag,
-      name: labelMap[tag] || tag.toUpperCase(),
-      volDisk: entry.volDisk,
-      volAreaLen: entry.volAreaLen,
-      area: entry.area,
-      length: entry.length,
-      color: entry.color || '#38bdf8'
-    };
-    if (existingIdx >= 0) {
-      volHistory[existingIdx] = record;
-    } else {
-      volHistory.push(record);
-    }
+    if (!entry || entry.volDisk === null) return;
+    const names = { edv4: 'EDV 4C', edv2: 'EDV 2C', esv4: 'ESV 4C', esv2: 'ESV 2C', atrial: 'Atrial Volume' };
+    const rec = { tag, name: names[tag] || tag.toUpperCase(), volDisk: entry.volDisk, volAreaLen: entry.volAreaLen, area: entry.area, length: entry.length, color: entry.color || '#64d2ff' };
+    const idx = volHistory.findIndex(i => i.tag === tag);
+    if (idx >= 0) volHistory[idx] = rec; else volHistory.push(rec);
   }
 
   function showParameterInfo(tag) {
-    const entry = volStore[tag];
-    const titleMap = {
-      edv4: 'EDV 4C',
-      edv2: 'EDV 2C',
-      esv4: 'ESV 4C',
-      esv2: 'ESV 2C',
-      atrial: 'Atrial Volume'
-    };
-    const title = titleMap[tag] || tag.toUpperCase();
-
-    if (!entry) return;
-    if (entry.volDisk !== null && entry.volAreaLen !== null) {
-      let info = `📌 <strong style="color:${entry.color};">${title}</strong><br>• 20-Disk: <strong>${entry.volDisk.toFixed(1)} mL</strong> | Area-Length: <strong>${entry.volAreaLen.toFixed(1)} mL</strong><br>• Area: <strong>${entry.area.toFixed(2)} cm²</strong> | Length: <strong>${entry.length.toFixed(2)} cm</strong>`;
+    const e = volStore[tag];
+    const names = { edv4: 'EDV 4C', edv2: 'EDV 2C', esv4: 'ESV 4C', esv2: 'ESV 2C', atrial: 'Atrial Volume' };
+    if (!e) return;
+    if (e.volDisk !== null) {
+      let info = `<strong style="color:${e.color};">${names[tag]}</strong>: 20-Disk <strong>${e.volDisk.toFixed(1)} mL</strong> | A-L <strong>${e.volAreaLen.toFixed(1)} mL</strong><br>Area ${e.area.toFixed(2)} cm² · Len ${e.length.toFixed(2)} cm`;
       const ef = computeEFMetrics();
-      if ((tag === 'edv4' || tag === 'esv4') && ef.ef4Disk !== null) {
-        info += `<br><br>${formatSimpsonCopyBlock(volStore.edv4.volDisk, volStore.esv4.volDisk, ef.ef4Disk, '4C')}`;
-      }
-      if ((tag === 'edv2' || tag === 'esv2') && ef.ef2Disk !== null) {
-        info += `<br><br>${formatSimpsonCopyBlock(volStore.edv2.volDisk, volStore.esv2.volDisk, ef.ef2Disk, '2C')}`;
-      }
-      if (ef.efBiDisk !== null) {
-        info += `<br><br>${formatSimpsonCopyBlock(ef.edvBiDisk, ef.esvBiDisk, ef.efBiDisk, 'Biplane')}`;
-      }
+      if ((tag === 'edv4' || tag === 'esv4') && ef.ef4Disk !== null) info += `<br>${formatSimpsonCopyBlock(volStore.edv4.volDisk, volStore.esv4.volDisk, ef.ef4Disk, '4C')}`;
+      if ((tag === 'edv2' || tag === 'esv2') && ef.ef2Disk !== null) info += `<br>${formatSimpsonCopyBlock(volStore.edv2.volDisk, volStore.esv2.volDisk, ef.ef2Disk, '2C')}`;
+      if (ef.efBiDisk !== null) info += `<br>${formatSimpsonCopyBlock(ef.edvBiDisk, ef.esvBiDisk, ef.efBiDisk, 'Biplane')}`;
       st(info);
-    } else if (entry.hasAreaShape || entry.hasLenShape) {
-      const areaTxt = entry.area !== null
-        ? `${entry.area.toFixed(2)} cm²`
-        : (entry.hasAreaShape ? 'Traced (Waiting for scale)' : 'Pending');
-      const lenTxt = entry.length !== null
-        ? `${entry.length.toFixed(2)} cm`
-        : (entry.hasLenShape ? 'Drawn (Waiting for scale)' : 'Pending');
-      st(`📌 <strong>${title}</strong><br>• Area: ${areaTxt} | Length: ${lenTxt}`);
-    } else {
-      st(`📌 <strong>${title}</strong>: No measurement recorded yet. Click <strong>Area</strong> or <strong>Length</strong>.`);
-    }
+    } else st(`<strong>${names[tag]}</strong>: Click Area and Len to compute volume.`);
   }
 
   function updateVolumeLabel(tag) {
-    const lblMap = {
-      edv4: { id: 'lblEdv4', title: 'EDV 4C' },
-      edv2: { id: 'lblEdv2', title: 'EDV 2C' },
-      esv4: { id: 'lblEsv4', title: 'ESV 4C' },
-      esv2: { id: 'lblEsv2', title: 'ESV 2C' },
-      atrial: { id: 'lblAtrial', title: 'Atrial Volume' }
-    };
-    const info = lblMap[tag];
-    if (!info) return;
-    const el = document.getElementById(info.id);
-    if (!el) return;
-    const entry = volStore[tag];
-    const col = entry && entry.color ? entry.color : '#4ade80';
-    if (entry && entry.volDisk !== null && entry.volAreaLen !== null) {
-      el.innerHTML = `${info.title}: <strong style="color:${col};">${entry.volDisk.toFixed(1)}</strong> / <strong style="color:#38bdf8;">${entry.volAreaLen.toFixed(1)} mL</strong>`;
-    } else if (entry && entry.hasAreaShape && entry.hasLenShape) {
-      el.innerHTML = `${info.title} <span style="color:${col};">[Ready]</span>`;
-    } else if (entry && entry.hasAreaShape) {
-      el.innerHTML = `${info.title} <span style="color:${col};">[A✓]</span>`;
-    } else if (entry && entry.hasLenShape) {
-      el.innerHTML = `${info.title} <span style="color:${col};">[L✓]</span>`;
-    } else {
-      el.textContent = info.title;
-    }
+    const map = { edv4: ['lblEdv4', 'EDV 4C'], edv2: ['lblEdv2', 'EDV 2C'], esv4: ['lblEsv4', 'ESV 4C'], esv2: ['lblEsv2', 'ESV 2C'], atrial: ['lblAtrial', 'Atrial Vol'] };
+    const info = map[tag]; if (!info) return;
+    const el = document.getElementById(info[0]); if (!el) return;
+    const e = volStore[tag];
+    if (e && e.volDisk !== null) el.innerHTML = `${info[1]} <strong style="color:${e.color};margin-left:3px;">${e.volDisk.toFixed(0)} mL</strong>`;
+    else if (e && e.hasAreaShape) el.innerHTML = `${info[1]} <span style="color:#64d2ff;font-size:10px;">A✓</span>`;
+    else if (e && e.hasLenShape) el.innerHTML = `${info[1]} <span style="color:#ff9f0a;font-size:10px;">L✓</span>`;
+    else el.textContent = info[1];
   }
 
   function tryComputeVolume(tag) {
-    const entry = volStore[tag];
-    if (!entry) return;
+    const e = volStore[tag]; if (!e) return;
+    const aShape = drawnShapes.find(s => s.tag === tag && s.subType === 'area');
+    const lShape = drawnShapes.find(s => s.tag === tag && s.subType === 'length');
+    e.hasAreaShape = Boolean(aShape); e.hasLenShape = Boolean(lShape); e.area = null; e.length = null;
+    const sc = (lShape && lShape.cmPerPixel) || (aShape && aShape.cmPerPixel) || getActiveDistScale();
+    e.color = (lShape && lShape.color) || (aShape && aShape.color) || e.color || '#64d2ff';
 
-    const areaShape = drawnShapes.find(s => s.tag === tag && s.subType === 'area');
-    const lenShape = drawnShapes.find(s => s.tag === tag && s.subType === 'length');
+    if (aShape && sc) e.area = computePolygonAreaPx(aShape.pts) * sc * sc;
+    if (lShape && sc) e.length = Math.hypot(lShape.pts[1].x - lShape.pts[0].x, lShape.pts[1].y - lShape.pts[0].y) * sc;
 
-    entry.hasAreaShape = Boolean(areaShape);
-    entry.hasLenShape = Boolean(lenShape);
-    entry.area = null;
-    entry.length = null;
-
-    const areaScale = areaShape && areaShape.cmPerPixel ? areaShape.cmPerPixel : null;
-    const lenScale = lenShape && lenShape.cmPerPixel ? lenShape.cmPerPixel : null;
-    const effectiveScale = lenScale || areaScale || getActiveDistScale();
-    entry.color = (lenShape && lenShape.color) || (areaShape && areaShape.color) || entry.color || '#38bdf8';
-
-    if (areaShape && effectiveScale) {
-      const areaPx = computePolygonAreaPx(areaShape.pts);
-      entry.area = areaPx * effectiveScale * effectiveScale;
-    }
-    if (lenShape && effectiveScale) {
-      const pxLen = Math.hypot(lenShape.pts[1].x - lenShape.pts[0].x, lenShape.pts[1].y - lenShape.pts[0].y);
-      entry.length = pxLen * effectiveScale;
-    }
-
-    if (areaShape && lenShape && effectiveScale) {
-      const diskResult = computeDisksVolumeCm3(areaShape.pts, lenShape.pts, effectiveScale, 20);
-      const areaLenVol = computeSingleAreaLengthCm3(tag, entry.area, entry.length);
-      if (diskResult && areaLenVol !== null) {
-        entry.disk = diskResult;
-        entry.volDisk = diskResult.volMl;
-        entry.volAreaLen = areaLenVol;
-        entry.length = diskResult.lengthCm;
-        recordVolumeHistory(tag, entry);
-        updateVolumeLabel(tag);
-
+    if (aShape && lShape && sc) {
+      const disk = computeDisksVolumeCm3(aShape.pts, lShape.pts, sc, 20);
+      const alVol = computeSingleAreaLengthCm3(tag, e.area, e.length);
+      if (disk && alVol !== null) {
+        e.disk = disk; e.volDisk = disk.volMl; e.volAreaLen = alVol; e.length = disk.lengthCm;
+        recordVolumeHistory(tag, e); updateVolumeLabel(tag);
         const shortMap = { edv4: 'EDV4', edv2: 'EDV2', esv4: 'ESV4', esv2: 'ESV2', atrial: 'ATR' };
-        if (tag === 'atrial') {
-          const html = `🫀 <strong style="color:${entry.color};">Atrial Volume</strong><br>• 20-Disk: <strong>${entry.volDisk.toFixed(1)} mL</strong> | Area-Length: <strong>${entry.volAreaLen.toFixed(1)} mL</strong><br>• Area: ${entry.area.toFixed(2)} cm² | Length: ${entry.length.toFixed(2)} cm`;
-          upsertMeasItem({
-            id: 'vol_atrial',
-            kind: 'volume',
-            tag: 'atrial',
-            label: `ATR (${entry.volDisk.toFixed(0)} mL)`,
-            color: entry.color,
-            summaryHtml: html,
-            plainText: `Atrial Volume: 20-Disk ${entry.volDisk.toFixed(1)} mL | Area-Len ${entry.volAreaLen.toFixed(1)} mL (Area: ${entry.area.toFixed(2)} cm2, Length: ${entry.length.toFixed(2)} cm)`
-          });
-          st(html);
-        } else {
-          const m = computeEFMetrics();
-          let copyBlocks = '';
-          if ((tag === 'edv4' || tag === 'esv4') && m.ef4Disk !== null) {
-            copyBlocks += `<br><br>${formatSimpsonCopyBlock(volStore.edv4.volDisk, volStore.esv4.volDisk, m.ef4Disk, '4C')}`;
-          }
-          if ((tag === 'edv2' || tag === 'esv2') && m.ef2Disk !== null) {
-            copyBlocks += `<br><br>${formatSimpsonCopyBlock(volStore.edv2.volDisk, volStore.esv2.volDisk, m.ef2Disk, '2C')}`;
-          }
-          if (m.efBiDisk !== null) {
-            copyBlocks += `<br><br>${formatSimpsonCopyBlock(m.edvBiDisk, m.esvBiDisk, m.efBiDisk, 'Biplane')}`;
-          }
-          const html = `✅ <strong style="color:${entry.color};">${tag.toUpperCase()}</strong>: 20-Disk <strong>${entry.volDisk.toFixed(1)} mL</strong> | Area-Len <strong>${entry.volAreaLen.toFixed(1)} mL</strong> (A: ${entry.area.toFixed(2)} cm², L: ${entry.length.toFixed(2)} cm)${copyBlocks}`;
-          upsertMeasItem({
-            id: `vol_${tag}`,
-            kind: 'volume',
-            tag,
-            label: `${shortMap[tag] || tag.toUpperCase()} (${entry.volDisk.toFixed(0)} mL)`,
-            color: entry.color,
-            summaryHtml: html,
-            plainText: `${tag.toUpperCase()}: 20-Disk ${entry.volDisk.toFixed(1)} mL | Area-Len ${entry.volAreaLen.toFixed(1)} mL`
-          });
-          displayLVSummary(tag, entry);
+        const m = computeEFMetrics();
+        let html = `<strong style="color:${e.color};">${tag.toUpperCase()}</strong>: 20-Disk <strong>${e.volDisk.toFixed(1)} mL</strong> | A-L ${e.volAreaLen.toFixed(1)} mL`;
+        if (tag !== 'atrial') {
+          if ((tag === 'edv4' || tag === 'esv4') && m.ef4Disk !== null) html += `<br>${formatSimpsonCopyBlock(volStore.edv4.volDisk, volStore.esv4.volDisk, m.ef4Disk, '4C')}`;
+          if ((tag === 'edv2' || tag === 'esv2') && m.ef2Disk !== null) html += `<br>${formatSimpsonCopyBlock(volStore.edv2.volDisk, volStore.esv2.volDisk, m.ef2Disk, '2C')}`;
+          if (m.efBiDisk !== null) html += `<br>${formatSimpsonCopyBlock(m.edvBiDisk, m.esvBiDisk, m.efBiDisk, 'Biplane')}`;
         }
+        upsertMeasItem({ id: `vol_${tag}`, kind: 'volume', tag, label: `${shortMap[tag]} ${e.volDisk.toFixed(0)}mL`, color: e.color, summaryHtml: html, plainText: `${tag.toUpperCase()}: 20-Disk ${e.volDisk.toFixed(1)} mL | A-L ${e.volAreaLen.toFixed(1)} mL` });
+        st(html);
         return;
       }
     }
-
-    entry.disk = null;
-    entry.volDisk = null;
-    entry.volAreaLen = null;
-    updateVolumeLabel(tag);
-
-    if (entry.hasAreaShape && entry.hasLenShape && !effectiveScale) {
-      st(`⚠️ ${tag.toUpperCase()} Area & Length drawn. Add manual calibration (no DICOM scale on this image).`);
-    } else if (entry.area !== null) {
-      st(`✅ ${tag.toUpperCase()} Area: <strong>${entry.area.toFixed(2)} cm²</strong> (Auto-calibrated). Click <strong>Length</strong> button when ready.`);
-    } else if (entry.hasAreaShape) {
-      st(`✅ ${tag.toUpperCase()} Area traced. Click <strong>Length</strong> to compute volumes.`);
-    } else if (entry.length !== null) {
-      st(`✅ ${tag.toUpperCase()} Length: <strong>${entry.length.toFixed(2)} cm</strong> (Auto-calibrated). Click <strong>Area</strong> button when ready.`);
-    } else if (entry.hasLenShape) {
-      st(`✅ ${tag.toUpperCase()} Length drawn. Click <strong>Area</strong> to compute volumes.`);
-    }
-  }
-
-  function displayLVSummary(latestKey, entry) {
-    const m = computeEFMetrics();
-    let summary = `✅ <strong style="color:${entry.color};">${latestKey.toUpperCase()}</strong>: 20-Disk <strong>${entry.volDisk.toFixed(1)} mL</strong> | Area-Len <strong>${entry.volAreaLen.toFixed(1)} mL</strong> (A: ${entry.area.toFixed(2)} cm², L: ${entry.length.toFixed(2)} cm)<br><br>`;
-
-    summary += `<strong>4-Chamber:</strong> EDV ${volStore.edv4.volDisk !== null ? `${volStore.edv4.volDisk.toFixed(1)}/${volStore.edv4.volAreaLen.toFixed(1)} mL` : '---'} | ESV ${volStore.esv4.volDisk !== null ? `${volStore.esv4.volDisk.toFixed(1)}/${volStore.esv4.volAreaLen.toFixed(1)} mL` : '---'}`;
-    if (m.ef4Disk !== null && m.ef4Al !== null) {
-      summary += ` ➔ <strong style="color:#4ade80;">4C EF: ${m.ef4Disk.toFixed(1)}% (Disk) / ${m.ef4Al.toFixed(1)}% (A-L)</strong>`;
-      summary += `<br>${formatSimpsonCopyBlock(volStore.edv4.volDisk, volStore.esv4.volDisk, m.ef4Disk, '4C')}`;
-    }
-    summary += `<br>`;
-
-    summary += `<strong>2-Chamber:</strong> EDV ${volStore.edv2.volDisk !== null ? `${volStore.edv2.volDisk.toFixed(1)}/${volStore.edv2.volAreaLen.toFixed(1)} mL` : '---'} | ESV ${volStore.esv2.volDisk !== null ? `${volStore.esv2.volDisk.toFixed(1)}/${volStore.esv2.volAreaLen.toFixed(1)} mL` : '---'}`;
-    if (m.ef2Disk !== null && m.ef2Al !== null) {
-      summary += ` ➔ <strong style="color:#4ade80;">2C EF: ${m.ef2Disk.toFixed(1)}% (Disk) / ${m.ef2Al.toFixed(1)}% (A-L)</strong>`;
-      summary += `<br>${formatSimpsonCopyBlock(volStore.edv2.volDisk, volStore.esv2.volDisk, m.ef2Disk, '2C')}`;
-    }
-
-    if (m.efBiDisk !== null && m.efBiAl !== null) {
-      summary += `<br><br>🎯 <strong>BIPLANE RESULTS:</strong><br>• 20-Disk: EDV ${m.edvBiDisk.toFixed(1)} mL | ESV ${m.esvBiDisk.toFixed(1)} mL | SV ${m.svBiDisk.toFixed(1)} mL | <strong style="color:#4ade80;">EF ${m.efBiDisk.toFixed(1)}%</strong><br>• Area-Len: EDV ${m.edvBiAl.toFixed(1)} mL | ESV ${m.esvBiAl.toFixed(1)} mL | SV ${m.svBiAl.toFixed(1)} mL | <strong style="color:#38bdf8;">EF ${m.efBiAl.toFixed(1)}%</strong>`;
-      summary += `<br><br>${formatSimpsonCopyBlock(m.edvBiDisk, m.esvBiDisk, m.efBiDisk, 'Biplane')}`;
-    }
-
-    st(summary);
+    e.disk = null; e.volDisk = null; e.volAreaLen = null; updateVolumeLabel(tag);
+    if (e.area !== null) st(`${tag.toUpperCase()} Area: <strong>${e.area.toFixed(2)} cm²</strong>. Now click Len.`);
+    else if (e.length !== null) st(`${tag.toUpperCase()} Length: <strong>${e.length.toFixed(2)} cm</strong>. Now click Area.`);
   }
 
   function buildPlainTextReport() {
-    const lines = ['EchoMeasure Clinical Summary Report', '===================================='];
-
-    const stSummary = computeGlobalStrainSummary();
-    if (stSummary.avgGls !== null) {
-      lines.push(`LV Longitudinal Strain (2D STE): Global Longitudinal Strain (GLS) ${stSummary.avgGls.toFixed(1)}%`);
-      ['4c', '3c', '2c'].forEach(vk => {
-        const v = strainStore[vk];
-        if (v.glsPeak !== null) {
-          lines.push(`  ${v.title} GLS: ${v.glsPeak.toFixed(1)}% (${v.segNames.map((nm, i) => `${nm}: ${v.segPeakStrains[i].toFixed(1)}%`).join(', ')})`);
-        }
-      });
+    const lines = ['EchoMeasure Clinical Summary', '============================'];
+    const stSum = computeGlobalStrainSummary();
+    if (stSum.avgGls !== null) {
+      lines.push(`Global Longitudinal Strain (GLS): ${stSum.avgGls.toFixed(1)}%`);
+      ['4c', '3c', '2c'].forEach(vk => { const v = strainStore[vk]; if (v.glsPeak !== null) lines.push(`  ${v.title} GLS: ${v.glsPeak.toFixed(1)}% (${v.segNames.map((nm, i) => `${nm}: ${v.segPeakStrains[i].toFixed(1)}%`).join(', ')})`); });
       lines.push('');
     }
-
     const m = computeEFMetrics();
-    if (m.ef4Disk !== null) {
-      lines.push("EF using Simpson's method (method of disks) [4C]");
-      lines.push(`EDV: ${volStore.edv4.volDisk.toFixed(1)} mL  |  ESV: ${volStore.esv4.volDisk.toFixed(1)} mL  |  EF: ${m.ef4Disk.toFixed(1)}%`);
-      lines.push('');
-    }
-    if (m.ef2Disk !== null) {
-      lines.push("EF using Simpson's method (method of disks) [2C]");
-      lines.push(`EDV: ${volStore.edv2.volDisk.toFixed(1)} mL  |  ESV: ${volStore.esv2.volDisk.toFixed(1)} mL  |  EF: ${m.ef2Disk.toFixed(1)}%`);
-      lines.push('');
-    }
-    if (m.efBiDisk !== null) {
-      lines.push("EF using Simpson's method (method of disks) [Biplane]");
-      lines.push(`EDV: ${m.edvBiDisk.toFixed(1)} mL  |  ESV: ${m.esvBiDisk.toFixed(1)} mL  |  EF: ${m.efBiDisk.toFixed(1)}%`);
-      lines.push('');
-    }
-
-    if (m.efBiAl !== null) {
-      lines.push(`Biplane Area-Len: EDV ${m.edvBiAl.toFixed(1)} mL | ESV ${m.esvBiAl.toFixed(1)} mL | SV ${m.svBiAl.toFixed(1)} mL | EF ${m.efBiAl.toFixed(1)}%`);
-    }
-
-    lines.push('Recorded Volumes Log:');
-    if (volHistory.length > 0) {
-      volHistory.forEach((item, idx) => {
-        lines.push(`Volume ${idx + 1} (${item.name}): 20-Disk ${item.volDisk.toFixed(1)} mL | Area-Len ${item.volAreaLen.toFixed(1)} mL (Area: ${item.area.toFixed(2)} cm2, Length: ${item.length.toFixed(2)} cm)`);
-      });
-    } else {
-      lines.push('No volumes recorded yet.');
-    }
-
+    if (m.efBiDisk !== null) lines.push(`Biplane Simpson EF: ${m.efBiDisk.toFixed(1)}% (EDV ${m.edvBiDisk.toFixed(1)} mL | ESV ${m.esvBiDisk.toFixed(1)} mL)`);
+    if (m.ef4Disk !== null) lines.push(`4C Simpson EF: ${m.ef4Disk.toFixed(1)}% (EDV ${volStore.edv4.volDisk.toFixed(1)} mL | ESV ${volStore.esv4.volDisk.toFixed(1)} mL)`);
+    if (m.ef2Disk !== null) lines.push(`2C Simpson EF: ${m.ef2Disk.toFixed(1)}% (EDV ${volStore.edv2.volDisk.toFixed(1)} mL | ESV ${volStore.esv2.volDisk.toFixed(1)} mL)`);
+    if (volHistory.length) { lines.push(''); volHistory.forEach(h => lines.push(`${h.name}: 20-Disk ${h.volDisk.toFixed(1)} mL | A-L ${h.volAreaLen.toFixed(1)} mL`)); }
     const lineItems = measItems.filter(i => i.kind === 'line');
-    if (lineItems.length > 0) {
-      lines.push('');
-      lines.push('Line Measurements:');
-      lineItems.forEach(li => lines.push(li.plainText));
-    }
-
-    lines.push('');
-    lines.push(phtData
-      ? `PHT: ${phtData.phtMs.toFixed(0)} ms | DT: ${phtData.dtMs.toFixed(0)} ms | MVA: ${phtData.mva} cm2 | Vmax: ${phtData.vMax.toFixed(0)} cm/s | Peak PG: ${phtData.peakPg.toFixed(0)} mmHg`
-      : 'PHT: Not Measured');
-    lines.push(vtiData
-      ? `VTI: ${vtiData.vtiCm.toFixed(1)} cm | Vmax: ${vtiData.vMax.toFixed(0)} cm/s | Vmean: ${vtiData.vMean.toFixed(0)} cm/s | Peak PG: ${vtiData.peakPg.toFixed(0)} mmHg | Mean PG: ${vtiData.meanPg.toFixed(0)} mmHg`
-      : 'VTI: Not Measured');
-    lines.push(vmaxData
-      ? `Vmax: ${vmaxData.vmax.toFixed(0)} cm/s | Max PG: ${vmaxData.maxPg.toFixed(0)} mmHg`
-      : 'Vmax: Not Measured');
-
+    if (lineItems.length) { lines.push(''); lineItems.forEach(li => lines.push(li.plainText)); }
+    if (phtData) lines.push(`PHT: ${phtData.phtMs.toFixed(0)} ms | MVA: ${phtData.mva} cm2 | Vmax: ${phtData.vMax.toFixed(0)} cm/s`);
+    if (vtiData) lines.push(`VTI: ${vtiData.vtiCm.toFixed(1)} cm | Vmax: ${vtiData.vMax.toFixed(0)} cm/s | Mean PG: ${vtiData.meanPg.toFixed(0)} mmHg`);
+    if (vmaxData) lines.push(`Vmax: ${vmaxData.vmax.toFixed(0)} cm/s | Max PG: ${vmaxData.maxPg.toFixed(0)} mmHg`);
     return lines.join('\n');
   }
 
   document.getElementById('btnSummaryReport').onclick = (e) => {
     e.stopPropagation();
-    showSummaryReportModal();
-  };
-
-  function showSummaryReportModal() {
-    let existingModal = document.getElementById('echoSummaryModal');
-    if (existingModal) existingModal.remove();
-
-    let modal = document.createElement('div');
+    const existing = document.getElementById('echoSummaryModal'); if (existing) existing.remove();
+    const modal = document.createElement('div');
     modal.id = 'echoSummaryModal';
-    modal.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:495px;max-width:92vw;max-height:85vh;background:#0f172a;border:1px solid #38bdf8;border-radius:10px;padding:20px;color:#f8fafc;z-index:2000000;box-shadow:0 15px 40px rgba(0,0,0,0.8);font-family:sans-serif;overflow-y:auto;user-select:text;-webkit-user-select:text;';
+    modal.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:480px;max-width:92vw;max-height:85vh;background:rgba(22,24,29,0.94);backdrop-filter:blur(26px);border:1px solid rgba(255,255,255,0.16);border-radius:16px;padding:18px;color:#f5f5f7;z-index:2000000;box-shadow:0 24px 60px rgba(0,0,0,0.8);font-family:-apple-system,sans-serif;overflow-y:auto;user-select:text;';
 
-    let html = `<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #334155;padding-bottom:10px;margin-bottom:12px;">
-      <strong style="color:#38bdf8;font-size:15px;">📋 EchoMeasure Clinical Summary Report</strong>
-      <button id="closeModal" style="background:#ef4444;border:none;color:white;padding:3px 8px;border-radius:4px;cursor:pointer;font-size:11px;">X</button>
-    </div>`;
-
-    html += `<div id="summaryReportContent" style="font-size:12px;line-height:1.6;color:#e2e8f0;user-select:text;-webkit-user-select:text;">`;
-
-    const stSummary = computeGlobalStrainSummary();
-    if (stSummary.avgGls !== null) {
-      const viewLines = ['4c', '3c', '2c']
-        .map(vk => strainStore[vk])
-        .filter(v => v.glsPeak !== null)
-        .map(v => `• <b>${v.title} GLS:</b> ${v.glsPeak.toFixed(1)}%`)
-        .join('<br>');
-      html += `<div style="margin-bottom:10px;padding:8px;background:#1e293b;border:1px solid #fb7185;border-radius:6px;">
-        <strong style="color:#fb7185;">🍩 LV Longitudinal Strain (2D STE):</strong><br>
-        Global Longitudinal Strain (GLS): <b>${stSummary.avgGls.toFixed(1)}%</b><br>${viewLines}
-      </div>`;
+    const stSum = computeGlobalStrainSummary(), m = computeEFMetrics();
+    let sections = '';
+    if (stSum.avgGls !== null) {
+      const vLines = ['4c', '3c', '2c'].map(vk => strainStore[vk]).filter(v => v.glsPeak !== null).map(v => `${v.title}: <b>${v.glsPeak.toFixed(1)}%</b>`).join(' · ');
+      sections += `<div style="margin-bottom:10px;padding:10px;background:rgba(255,255,255,0.05);border-radius:10px;"><strong style="color:#ff375f;">LV Longitudinal Strain</strong><br>Global Longitudinal Strain: <b>${stSum.avgGls.toFixed(1)}%</b><br>${vLines}</div>`;
     }
-
-    const m = computeEFMetrics();
-    let simpsonBlocks = '';
-    if (m.ef4Disk !== null) {
-      simpsonBlocks += `<div style="margin-bottom:8px;padding:8px;background:#0f172a;border:1px solid #38bdf8;border-radius:6px;user-select:text;">${formatSimpsonCopyBlock(volStore.edv4.volDisk, volStore.esv4.volDisk, m.ef4Disk, '4C')}</div>`;
-    }
-    if (m.ef2Disk !== null) {
-      simpsonBlocks += `<div style="margin-bottom:8px;padding:8px;background:#0f172a;border:1px solid #38bdf8;border-radius:6px;user-select:text;">${formatSimpsonCopyBlock(volStore.edv2.volDisk, volStore.esv2.volDisk, m.ef2Disk, '2C')}</div>`;
-    }
-    if (m.efBiDisk !== null) {
-      simpsonBlocks += `<div style="margin-bottom:8px;padding:8px;background:#0f172a;border:1px solid #4ade80;border-radius:6px;user-select:text;">${formatSimpsonCopyBlock(m.edvBiDisk, m.esvBiDisk, m.efBiDisk, 'Biplane')}</div>`;
-    }
-
-    if (simpsonBlocks) {
-      html += `<div style="margin-bottom:10px;padding:8px;background:#1e293b;border-radius:6px;">
-        <strong style="color:#4ade80;">🫀 Simpson EF Report Block (Copy & Paste):</strong><br>${simpsonBlocks}
-      </div>`;
-    }
-
-    let historyHtml = 'No volumes recorded yet.';
-    if (volHistory.length > 0) {
-      historyHtml = volHistory.map((item, idx) =>
-        `• <span style="color:${item.color};">■</span> <b>Volume ${idx + 1} (${item.name}):</b> 20-Disk <b>${item.volDisk.toFixed(1)} mL</b> | Area-Len <b>${item.volAreaLen.toFixed(1)} mL</b> (Area: ${item.area.toFixed(2)} cm², Length: ${item.length.toFixed(2)} cm)`
-      ).join('<br>');
-    }
-
-    html += `<div style="margin-bottom:10px;padding:8px;background:#1e293b;border-radius:6px;">
-      <strong style="color:#38bdf8;">📚 Recorded Volumes Log:</strong><br>${historyHtml}
-    </div>`;
+    const efBlocks = [];
+    if (m.efBiDisk !== null) efBlocks.push(formatSimpsonCopyBlock(m.edvBiDisk, m.esvBiDisk, m.efBiDisk, 'Biplane'));
+    if (m.ef4Disk !== null) efBlocks.push(formatSimpsonCopyBlock(volStore.edv4.volDisk, volStore.esv4.volDisk, m.ef4Disk, '4C'));
+    if (m.ef2Disk !== null) efBlocks.push(formatSimpsonCopyBlock(volStore.edv2.volDisk, volStore.esv2.volDisk, m.ef2Disk, '2C'));
+    if (efBlocks.length) sections += `<div style="margin-bottom:10px;padding:10px;background:rgba(255,255,255,0.05);border-radius:10px;"><strong style="color:#30d158;">Simpson EF</strong><br>${efBlocks.join('<br>')}</div>`;
 
     const lineItems = measItems.filter(i => i.kind === 'line');
-    if (lineItems.length > 0) {
-      html += `<div style="margin-bottom:10px;padding:8px;background:#1e293b;border-radius:6px;">
-        <strong style="color:#38bdf8;">📏 Line Measurements:</strong><br>${lineItems.map(li => `• <span style="color:${li.color};">■</span> ${li.plainText}`).join('<br>')}
-      </div>`;
+    if (lineItems.length) sections += `<div style="margin-bottom:10px;padding:10px;background:rgba(255,255,255,0.05);border-radius:10px;"><strong style="color:#64d2ff;">Lines</strong><br>${lineItems.map(li => `• ${li.plainText}`).join('<br>')}</div>`;
+    if (phtData || vtiData || vmaxData) {
+      const d = [];
+      if (phtData) d.push(`PHT ${phtData.phtMs.toFixed(0)} ms · MVA ${phtData.mva} cm²`);
+      if (vtiData) d.push(`VTI ${vtiData.vtiCm.toFixed(1)} cm · Peak/Mean PG ${vtiData.peakPg.toFixed(0)}/${vtiData.meanPg.toFixed(0)} mmHg`);
+      if (vmaxData) d.push(`Vmax ${vmaxData.vmax.toFixed(0)} cm/s · Max PG ${vmaxData.maxPg.toFixed(0)} mmHg`);
+      sections += `<div style="margin-bottom:10px;padding:10px;background:rgba(255,255,255,0.05);border-radius:10px;"><strong style="color:#bf5af2;">Doppler</strong><br>${d.join('<br>')}</div>`;
     }
+    if (!sections) sections = '<div style="color:#8e8e93;padding:12px 0;">No measurements recorded yet.</div>';
 
-    let phtStr = phtData ? `PHT: <b>${phtData.phtMs.toFixed(0)} ms</b> | DT: ${phtData.dtMs.toFixed(0)} ms | MVA: <b>${phtData.mva} cm²</b><br>• Vmax: <b>${phtData.vMax.toFixed(0)} cm/s</b> | Peak PG: <b>${phtData.peakPg.toFixed(0)} mmHg</b>` : 'Not Measured';
-    html += `<div style="margin-bottom:10px;padding:8px;background:#1e293b;border-radius:6px;">
-      <strong style="color:#38bdf8;">📊 Pressure Half-Time (PHT):</strong><br>${phtStr}
-    </div>`;
-
-    let vtiStr = vtiData ? `VTI: <b>${vtiData.vtiCm.toFixed(1)} cm</b><br>• Vmax: ${vtiData.vMax.toFixed(0)} cm/s | Vmean: ${vtiData.vMean.toFixed(0)} cm/s<br>• Peak PG: ${vtiData.peakPg.toFixed(0)} mmHg | Mean PG: ${vtiData.meanPg.toFixed(0)} mmHg` : 'Not Measured';
-    html += `<div style="margin-bottom:10px;padding:8px;background:#1e293b;border-radius:6px;">
-      <strong style="color:#38bdf8;">🌊 Doppler VTI & Hemodynamics:</strong><br>${vtiStr}
-    </div>`;
-
-    let vmaxStr = vmaxData ? `Vmax: <b>${vmaxData.vmax.toFixed(0)} cm/s</b> | Max PG: <b>${vmaxData.maxPg.toFixed(0)} mmHg</b>` : 'Not Measured';
-    html += `<div style="margin-bottom:10px;padding:8px;background:#1e293b;border-radius:6px;">
-      <strong style="color:#38bdf8;">⚡ Vmax & Peak Gradient:</strong><br>${vmaxStr}
-    </div>`;
-
-    html += `</div>`;
-    html += `<div style="display:flex;gap:8px;margin-top:10px;">
-      <button id="copyReportBtn" style="flex:1;background:#0284c7;border:none;color:white;padding:8px;border-radius:5px;cursor:pointer;font-size:12px;font-weight:bold;">📋 Copy Report</button>
-      <button id="closeModalBtn" style="flex:1;background:#334155;border:none;color:white;padding:8px;border-radius:5px;cursor:pointer;font-size:12px;">Close Report</button>
-    </div>`;
-
-    modal.innerHTML = html;
+    modal.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(255,255,255,0.1);padding-bottom:10px;margin-bottom:12px;">
+        <strong style="font-size:15px;">Clinical Summary Report</strong>
+        <button id="closeModal" style="background:rgba(255,69,58,0.2);border:1px solid rgba(255,69,58,0.4);color:#ff6961;padding:3px 10px;border-radius:99px;cursor:pointer;font-size:11px;">✕</button>
+      </div>
+      <div style="font-size:12px;line-height:1.6;">${sections}</div>
+      <div style="display:flex;gap:8px;margin-top:12px;">
+        <button id="copyReportBtn" style="flex:1;background:#0a84ff;border:none;color:#fff;padding:9px;border-radius:10px;cursor:pointer;font-size:12px;font-weight:600;">Copy Report</button>
+        <button id="closeModalBtn" style="flex:1;background:rgba(255,255,255,0.1);border:none;color:#fff;padding:9px;border-radius:10px;cursor:pointer;font-size:12px;">Done</button>
+      </div>
+    `;
     document.body.appendChild(modal);
-
     document.getElementById('copyReportBtn').onclick = async () => {
-      const text = buildPlainTextReport();
-      try {
-        await navigator.clipboard.writeText(text);
-      } catch (_) {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
-      }
-      const copyBtn = document.getElementById('copyReportBtn');
-      if (copyBtn) {
-        copyBtn.textContent = '✅ Copied!';
-        setTimeout(() => { if (copyBtn) copyBtn.textContent = '📋 Copy Report'; }, 1500);
-      }
+      try { await navigator.clipboard.writeText(buildPlainTextReport()); } catch (_) {}
+      const b = document.getElementById('copyReportBtn'); b.textContent = '✓ Copied';
+      setTimeout(() => { if (b) b.textContent = 'Copy Report'; }, 1500);
     };
-
     document.getElementById('closeModal').onclick = () => modal.remove();
     document.getElementById('closeModalBtn').onclick = () => modal.remove();
-  }
+  };
 
-  const buttons = hudPanel.querySelectorAll('.tool-btn');
+  // =========================================================================
+  // 5. TOOL STATE & INTERACTION HANDLERS
+  // =========================================================================
+  const toolButtons = hudPanel.querySelectorAll('.tool-btn');
   function setActiveButton(activeId, text) {
-    buttons.forEach(b => {
-      if (b.id === 'btnAdjustDots') {
-        b.style.background = '#1e293b';
-        b.style.borderColor = '#f59e0b';
-        b.style.color = '#fde68a';
-        b.style.fontWeight = 'bold';
-      } else if (b.id.endsWith('Area') || b.id.endsWith('Len') || b.id.endsWith('Ed') || b.id.endsWith('Es')) {
-        b.style.background = '#0f172a';
-        b.style.borderColor = '#475569';
-        b.style.color = '#e2e8f0';
-        b.style.fontWeight = 'normal';
-      } else {
-        b.style.background = '#1e293b';
-        b.style.borderColor = '#475569';
-        b.style.fontWeight = 'normal';
-      }
-    });
+    toolButtons.forEach(b => b.classList.remove('active', 'active-pan', 'active-move'));
     const activeBtn = hudPanel.querySelector('#' + activeId);
     if (activeBtn) {
-      if (activeId === 'btnOff') {
-        activeBtn.style.background = '#7f1d1d';
-        activeBtn.style.borderColor = '#fca5a5';
-        activeBtn.style.fontWeight = 'bold';
-      } else if (activeId === 'btnAdjustDots') {
-        activeBtn.style.background = '#b45309';
-        activeBtn.style.borderColor = '#fbbf24';
-        activeBtn.style.color = '#ffffff';
-        activeBtn.style.fontWeight = 'bold';
-      } else {
-        activeBtn.style.background = '#0284c7';
-        activeBtn.style.borderColor = '#38bdf8';
-        activeBtn.style.color = '#ffffff';
-        activeBtn.style.fontWeight = 'bold';
-      }
+      if (activeId === 'btnOff') activeBtn.classList.add('active-pan');
+      else if (activeId === 'btnAdjustDots') activeBtn.classList.add('active-move');
+      else activeBtn.classList.add('active');
     }
 
-    adjustFocusBar.style.display = (activeId === 'btnAdjustDots') ? 'flex' : 'none';
+    adjustFocusBar.style.display = (activeId === 'btnAdjustDots') ? 'block' : 'none';
 
     if (activeId === 'btnOff') {
       canvas.style.pointerEvents = 'none';
       drawnShapes.forEach(s => s.visible = false);
       redrawCanvas();
     } else if (activeId === 'btnAdjustDots') {
-      canvas.style.pointerEvents = 'auto';
-      canvas.style.cursor = 'grab';
+      canvas.style.pointerEvents = 'auto'; canvas.style.cursor = 'grab';
       if (!activeFocusTag || !drawnShapes.some(s => s.tag === activeFocusTag)) {
-        const firstWithShape = focusableTags.find(f => drawnShapes.some(s => s.tag === f.tag));
-        activeFocusTag = firstWithShape ? firstWithShape.tag : 'strain4c_ed';
+        const first = focusableTags.find(f => drawnShapes.some(s => s.tag === f.tag));
+        activeFocusTag = first ? first.tag : 'strain4c_ed';
       }
       const stShape = drawnShapes.find(s => s.tag === activeFocusTag && s.frameIndex != null);
       if (stShape) {
         const ctxObj = getActiveCornerstoneContext();
-        if (ctxObj && typeof ctxObj.vp.setImageIdIndex === 'function') {
-          ctxObj.vp.setImageIdIndex(stShape.frameIndex);
-        }
+        if (ctxObj && typeof ctxObj.vp.setImageIdIndex === 'function') ctxObj.vp.setImageIdIndex(stShape.frameIndex);
       }
-      renderFocusSelector();
-      applyFocusVisibility();
+      renderFocusSelector(); applyFocusVisibility();
     } else {
-      canvas.style.pointerEvents = 'auto';
-      canvas.style.cursor = 'crosshair';
-
-      let activeTagMap = {
-        btnStrain4cEd: 'strain4c_ed', btnStrain4cEs: 'strain4c_es',
-        btnStrain2cEd: 'strain2c_ed', btnStrain2cEs: 'strain2c_es',
-        btnStrain3cEd: 'strain3c_ed', btnStrain3cEs: 'strain3c_es',
-        btnEdv4Area: 'edv4', btnEdv4Len: 'edv4',
-        btnEdv2Area: 'edv2', btnEdv2Len: 'edv2',
-        btnEsv4Area: 'esv4', btnEsv4Len: 'esv4',
-        btnEsv2Area: 'esv2', btnEsv2Len: 'esv2',
-        btnAtrialArea: 'atrial', btnAtrialLen: 'atrial',
-        btnPht: 'pht', btnVti: 'vti', btnVmax: 'vmax', btnLine: 'line'
+      canvas.style.pointerEvents = 'auto'; canvas.style.cursor = 'crosshair';
+      const tagMap = {
+        btnStrain4cEd: 'strain4c_ed', btnStrain4cEs: 'strain4c_es', btnStrain2cEd: 'strain2c_ed', btnStrain2cEs: 'strain2c_es',
+        btnStrain3cEd: 'strain3c_ed', btnStrain3cEs: 'strain3c_es', btnEdv4Area: 'edv4', btnEdv4Len: 'edv4',
+        btnEdv2Area: 'edv2', btnEdv2Len: 'edv2', btnEsv4Area: 'esv4', btnEsv4Len: 'esv4', btnEsv2Area: 'esv2', btnEsv2Len: 'esv2',
+        btnAtrialArea: 'atrial', btnAtrialLen: 'atrial', btnPht: 'pht', btnVti: 'vti', btnVmax: 'vmax', btnLine: 'line'
       };
-      let currentTag = activeTagMap[activeId];
-      if (currentTag) activeFocusTag = currentTag;
-
-      if (activeId === 'btnVtiCalib' || activeId === 'btnTimeCalib' || activeId === 'btnCalib') {
-        drawnShapes.forEach(s => {
-          s.visible = (s.tag === 'calib' || s.tag === 'vcalib' || s.tag === 'tcalib');
-        });
-      } else {
-        drawnShapes.forEach(s => {
-          if (s.tag === 'calib' || s.tag === 'vcalib' || s.tag === 'tcalib') {
-            s.visible = true;
-          } else if (currentTag && s.tag === currentTag) {
-            s.visible = true;
-          } else {
-            s.visible = false;
-          }
-        });
-      }
+      const curTag = tagMap[activeId];
+      if (curTag) activeFocusTag = curTag;
+      drawnShapes.forEach(s => {
+        if (s.tag === 'calib' || s.tag === 'vcalib' || s.tag === 'tcalib') s.visible = true;
+        else s.visible = Boolean(curTag && s.tag === curTag);
+      });
       redrawCanvas();
     }
-
-    pts = [];
-    updateFinishTraceVisibility();
+    pts = []; updateFinishTraceVisibility();
     if (text) st(text);
   }
 
   function clearParameter(tag) {
     drawnShapes = drawnShapes.filter(s => s.tag !== tag);
-    volHistory = volHistory.filter(item => item.tag !== tag);
-    measItems = measItems.filter(item => item.tag !== tag);
-    if (selectedItemId && !measItems.some(m => m.id === selectedItemId)) {
-      selectedItemId = measItems.length > 0 ? measItems[measItems.length - 1].id : null;
-    }
-    if (volStore[tag]) {
-      volStore[tag] = createEmptyVolEntry();
-      updateVolumeLabel(tag);
-    }
+    volHistory = volHistory.filter(i => i.tag !== tag);
+    measItems = measItems.filter(i => i.tag !== tag);
+    if (selectedItemId && !measItems.some(m => m.id === selectedItemId)) selectedItemId = measItems.length ? measItems[measItems.length - 1].id : null;
+    if (volStore[tag]) { volStore[tag] = createEmptyVolEntry(); updateVolumeLabel(tag); }
     if (tag === 'pht') phtData = null;
     if (tag === 'vti') { vtiData = null; document.getElementById('btnVti').innerText = 'Doppler VTI Trace'; }
     if (tag === 'vmax') vmaxData = null;
-
     if (mode === 'adjust') renderFocusSelector();
-    renderMeasItemsBar();
-    redrawCanvas();
-    st(`🗑️ Cleared [${tag.toUpperCase()}]. Ready to re-measure.`);
+    renderMeasItemsBar(); redrawCanvas(); st(`Cleared ${tag.toUpperCase()}.`);
   }
 
-  document.getElementById('lblEdv4').onclick = (e) => { e.stopPropagation(); showParameterInfo('edv4'); };
-  document.getElementById('lblEsv4').onclick = (e) => { e.stopPropagation(); showParameterInfo('esv4'); };
-  document.getElementById('lblEdv2').onclick = (e) => { e.stopPropagation(); showParameterInfo('edv2'); };
-  document.getElementById('lblEsv2').onclick = (e) => { e.stopPropagation(); showParameterInfo('esv2'); };
-  document.getElementById('lblAtrial').onclick = (e) => { e.stopPropagation(); showParameterInfo('atrial'); };
+  ['edv4', 'esv4', 'edv2', 'esv2', 'atrial'].forEach(t => {
+    const cap = t.charAt(0).toUpperCase() + t.slice(1);
+    document.getElementById(`lbl${cap}`).onclick = (e) => { e.stopPropagation(); showParameterInfo(t); };
+    document.getElementById(`btnClear${cap}`).onclick = (e) => { e.stopPropagation(); clearParameter(t); };
+    document.getElementById(`btn${cap}Area`).onclick = async (e) => {
+      e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
+      mode = `${t}_area`; setActiveButton(`btn${cap}Area`, `${t.toUpperCase()} Area: Click border, then double-click or tap Finish.`);
+    };
+    document.getElementById(`btn${cap}Len`).onclick = async (e) => {
+      e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
+      mode = `${t}_length`; setActiveButton(`btn${cap}Len`, `${t.toUpperCase()} Length: Click 2 points (annulus to apex).`);
+    };
+  });
 
   document.getElementById('btnClearLine').onclick = (e) => { e.stopPropagation(); clearParameter('line'); };
-  document.getElementById('btnClearEdv4').onclick = (e) => { e.stopPropagation(); clearParameter('edv4'); };
-  document.getElementById('btnClearEdv2').onclick = (e) => { e.stopPropagation(); clearParameter('edv2'); };
-  document.getElementById('btnClearEsv4').onclick = (e) => { e.stopPropagation(); clearParameter('esv4'); };
-  document.getElementById('btnClearEsv2').onclick = (e) => { e.stopPropagation(); clearParameter('esv2'); };
-  document.getElementById('btnClearAtrial').onclick = (e) => { e.stopPropagation(); clearParameter('atrial'); };
   document.getElementById('btnClearPht').onclick = (e) => { e.stopPropagation(); clearParameter('pht'); };
   document.getElementById('btnClearVti').onclick = (e) => { e.stopPropagation(); clearParameter('vti'); };
   document.getElementById('btnClearVmax').onclick = (e) => { e.stopPropagation(); clearParameter('vmax'); };
+  document.getElementById('btnClearCalib').onclick = (e) => { e.stopPropagation(); calibs.dist = []; activeCalibIds.dist = null; drawnShapes = drawnShapes.filter(s => s.subType !== 'calibration'); renderCalibChips(); redrawCanvas(); st("Distance overrides cleared."); };
+  document.getElementById('btnClearVcalib').onclick = (e) => { e.stopPropagation(); calibs.vel = []; activeCalibIds.vel = null; drawnShapes = drawnShapes.filter(s => s.subType !== 'vti_calib'); renderCalibChips(); redrawCanvas(); st("Velocity overrides cleared."); };
+  document.getElementById('btnClearTcalib').onclick = (e) => { e.stopPropagation(); calibs.time = []; activeCalibIds.time = null; drawnShapes = drawnShapes.filter(s => s.subType !== 'time_calib'); renderCalibChips(); redrawCanvas(); st("Time overrides cleared."); };
 
-  document.getElementById('btnClearCalib').onclick = (e) => {
-    e.stopPropagation();
-    calibs.dist = [];
-    activeCalibIds.dist = null;
-    drawnShapes = drawnShapes.filter(s => s.subType !== 'calibration');
-    renderCalibChips();
-    redrawCanvas();
-    st("🗑️ Manual distance overrides cleared (Auto DICOM calibration remains active).");
-  };
-  document.getElementById('btnClearVcalib').onclick = (e) => {
-    e.stopPropagation();
-    calibs.vel = [];
-    activeCalibIds.vel = null;
-    drawnShapes = drawnShapes.filter(s => s.subType !== 'vti_calib');
-    renderCalibChips();
-    redrawCanvas();
-    st("🗑️ Manual velocity overrides cleared (Auto DICOM calibration remains active).");
-  };
-  document.getElementById('btnClearTcalib').onclick = (e) => {
-    e.stopPropagation();
-    calibs.time = [];
-    activeCalibIds.time = null;
-    drawnShapes = drawnShapes.filter(s => s.subType !== 'time_calib');
-    renderCalibChips();
-    redrawCanvas();
-    st("🗑️ Manual time overrides cleared (Auto DICOM calibration remains active).");
-  };
+  document.getElementById('btnOff').onclick = (e) => { e.stopPropagation(); disableMeasurements(); };
+  document.getElementById('btnAdjustDots').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'adjust'; setActiveButton('btnAdjustDots', "Move Mode: Select a contour above and drag handles."); };
+  document.getElementById('btnCalib').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'calibration'; setActiveButton('btnCalib', "Distance Override: Click 2 ends of scale bar (default 3.0 cm)."); };
+  document.getElementById('btnVtiCalib').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'vti_calibration'; setActiveButton('btnVtiCalib', "Velocity Override: Click Baseline, then velocity tick."); };
+  document.getElementById('btnTimeCalib').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'time_calibration'; setActiveButton('btnTimeCalib', "Time Override: Click 2 points across known time span."); };
+  document.getElementById('btnLine').onclick = async (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false); mode = 'line'; setActiveButton('btnLine', "Line Distance: Click 2 points."); };
+  document.getElementById('btnVmax').onclick = async (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false); mode = 'vmax'; setActiveButton('btnVmax', "Vmax: Click Baseline → Peak."); };
+  document.getElementById('btnPht').onclick = async (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false); drawnShapes = drawnShapes.filter(s => s.tag !== 'pht'); measItems = measItems.filter(m => m.kind !== 'pht'); phtData = null; mode = 'pht_peak'; renderMeasItemsBar(); setActiveButton('btnPht', "PHT 1/2: Click Vmax peak → X-axis baseline."); };
+  document.getElementById('btnVti').onclick = async (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false); mode = 'vti'; setActiveButton('btnVti', "Doppler VTI: Trace envelope, then double-click or tap Finish."); };
 
-  document.getElementById('btnClearMeas').onclick = (e) => {
-    e.stopPropagation();
+  function resetMeasurementsOnly() {
     stopStrainLoop();
     drawnShapes = drawnShapes.filter(s => s.tag === 'calib' || s.tag === 'vcalib' || s.tag === 'tcalib');
-    pts = [];
-    updateFinishTraceVisibility();
-    volHistory = [];
-    measItems = [];
-    selectedItemId = null;
-    volStore = {
-      edv4: createEmptyVolEntry(),
-      edv2: createEmptyVolEntry(),
-      esv4: createEmptyVolEntry(),
-      esv2: createEmptyVolEntry(),
-      atrial: createEmptyVolEntry()
-    };
+    pts = []; updateFinishTraceVisibility(); volHistory = []; measItems = []; selectedItemId = null;
+    volStore = { edv4: createEmptyVolEntry(), edv2: createEmptyVolEntry(), esv4: createEmptyVolEntry(), esv2: createEmptyVolEntry(), atrial: createEmptyVolEntry() };
     ['edv4', 'edv2', 'esv4', 'esv2', 'atrial'].forEach(updateVolumeLabel);
-    ['4c', '2c', '3c'].forEach(vk => {
-      const thick = strainStore[vk].thickMm;
-      strainStore[vk] = createEmptyStrainView(vk, strainStore[vk].title, strainStore[vk].segNames);
-      strainStore[vk].thickMm = thick;
-      updateStrainLabels(vk);
-    });
-    phtData = null;
-    vtiData = null;
-    vmaxData = null;
+    ['4c', '2c', '3c'].forEach(vk => { const th = strainStore[vk].thickMm; strainStore[vk] = createEmptyStrainView(vk, strainStore[vk].title, strainStore[vk].segNames); strainStore[vk].thickMm = th; updateStrainLabels(vk); });
+    phtData = null; vtiData = null; vmaxData = null;
     document.getElementById('btnVti').innerText = 'Doppler VTI Trace';
     if (mode === 'adjust') renderFocusSelector();
-    renderMeasItemsBar();
-    redrawCanvas();
-    st("🧹 Cleared image measurements & strain contours. Auto-calibration active.");
-  };
-
-  function bindVolumePair(tag, labelName) {
-    document.getElementById(`btn${labelName}Area`).onclick = async (e) => {
-      e.stopPropagation();
-      clickOsimisPause();
-      stopStrainLoop();
-      await syncLiveCalibrationForCurrentFrame(false);
-      mode = `${tag}_area`;
-      setActiveButton(`btn${labelName}Area`, `${tag.toUpperCase()} Area (Auto-Calibrated): Tap/click border points, then tap ✅ Finish Trace or double-click.`);
-    };
-    document.getElementById(`btn${labelName}Len`).onclick = async (e) => {
-      e.stopPropagation();
-      clickOsimisPause();
-      stopStrainLoop();
-      await syncLiveCalibrationForCurrentFrame(false);
-      mode = `${tag}_length`;
-      setActiveButton(`btn${labelName}Len`, `${tag.toUpperCase()} Length (Auto-Calibrated): Click 2 points (annulus to apex/wall).`);
-    };
+    renderMeasItemsBar(); redrawCanvas();
   }
 
-  bindVolumePair('edv4', 'Edv4');
-  bindVolumePair('edv2', 'Edv2');
-  bindVolumePair('esv4', 'Esv4');
-  bindVolumePair('esv2', 'Esv2');
-  bindVolumePair('atrial', 'Atrial');
-
-  document.getElementById('btnOff').onclick = (e) => {
-    e.stopPropagation();
-    disableMeasurements();
-  };
-
-  document.getElementById('btnAdjustDots').onclick = (e) => {
-    e.stopPropagation();
-    clickOsimisPause();
-    stopStrainLoop();
-    mode = 'adjust';
-    setActiveButton('btnAdjustDots', "🎯 Move Mode: Pick a parameter above and drag its dots live.");
-  };
-
-  document.getElementById('btnCalib').onclick = (e) => {
-    e.stopPropagation();
-    clickOsimisPause();
-    stopStrainLoop();
-    mode = 'calibration';
-    setActiveButton('btnCalib', "Manual Distance Override: Click 2 ends of scale bar (default 3.0 cm).");
-  };
-  document.getElementById('btnVtiCalib').onclick = (e) => {
-    e.stopPropagation();
-    clickOsimisPause();
-    stopStrainLoop();
-    mode = 'vti_calibration';
-    setActiveButton('btnVtiCalib', "Manual Velocity Override: Click Baseline, then known velocity mark.");
-  };
-  document.getElementById('btnTimeCalib').onclick = (e) => {
-    e.stopPropagation();
-    clickOsimisPause();
-    stopStrainLoop();
-    mode = 'time_calibration';
-    setActiveButton('btnTimeCalib', "Manual Time Override: Click 2 points across known time span.");
-  };
-  document.getElementById('btnLine').onclick = async (e) => {
-    e.stopPropagation();
-    clickOsimisPause();
-    stopStrainLoop();
-    await syncLiveCalibrationForCurrentFrame(false);
-    mode = 'line';
-    setActiveButton('btnLine', "Line Measurement (Auto-Calibrated): Click 2 points (multiple lines supported).");
-  };
-  document.getElementById('btnVmax').onclick = async (e) => {
-    e.stopPropagation();
-    clickOsimisPause();
-    stopStrainLoop();
-    await syncLiveCalibrationForCurrentFrame(false);
-    mode = 'vmax';
-    setActiveButton('btnVmax', "Vmax & Peak PG (Auto-Calibrated): Click Baseline ➔ Peak.");
-  };
-  document.getElementById('btnPht').onclick = async (e) => {
-    e.stopPropagation();
-    clickOsimisPause();
-    stopStrainLoop();
-    await syncLiveCalibrationForCurrentFrame(false);
-    drawnShapes = drawnShapes.filter(s => s.tag !== 'pht');
-    measItems = measItems.filter(m => m.kind !== 'pht');
-    phtData = null;
-    mode = 'pht_peak';
-    renderMeasItemsBar();
-    setActiveButton('btnPht', "PHT Step 1/2 (Auto-Calibrated): Draw Line 1 from Vmax peak to X-axis baseline (2 clicks).");
-  };
-  document.getElementById('btnVti').onclick = async (e) => {
-    e.stopPropagation();
-    clickOsimisPause();
-    stopStrainLoop();
-    await syncLiveCalibrationForCurrentFrame(false);
-    mode = 'vti';
-    setActiveButton('btnVti', "Doppler VTI (Auto-Calibrated): Tap/click around signal, then tap ✅ Finish Trace or double-click.");
+  document.getElementById('btnClearMeas').onclick = (e) => { e.stopPropagation(); resetMeasurementsOnly(); st("Cleared measurements & strain."); };
+  document.getElementById('btnClear').onclick = (e) => {
+    e.stopPropagation(); resetMeasurementsOnly();
+    drawnShapes = []; calibs = { dist: [], vel: [], time: [] }; activeCalibIds = { dist: null, vel: null, time: null };
+    renderCalibChips(); redrawCanvas(); syncLiveCalibrationForCurrentFrame(false); st("Cleared all overlays.");
   };
 
   document.getElementById('btnUndo').onclick = (e) => {
     e.stopPropagation();
-    if (pts.length > 0) {
-      pts.pop();
-      updateFinishTraceVisibility();
-      redrawCanvas();
-      st("Undid last point.");
-    } else if (drawnShapes.length > 0) {
-      const removed = drawnShapes.pop();
-      if (removed && removed.itemId) {
-        measItems = measItems.filter(m => m.id !== removed.itemId);
-        if (selectedItemId === removed.itemId) {
-          selectedItemId = measItems.length > 0 ? measItems[measItems.length - 1].id : null;
-        }
-      }
-      if (removed && volStore[removed.tag]) {
-        volHistory = volHistory.filter(item => item.tag !== removed.tag);
-        measItems = measItems.filter(m => m.tag !== removed.tag);
-        tryComputeVolume(removed.tag);
-      }
-      if (removed && removed.tag === 'pht') {
-        drawnShapes = drawnShapes.filter(s => s.tag !== 'pht');
-        measItems = measItems.filter(m => m.kind !== 'pht');
-        phtData = null;
-      }
+    if (pts.length > 0) { pts.pop(); updateFinishTraceVisibility(); redrawCanvas(); st("Undid last point."); return; }
+    if (drawnShapes.length > 0) {
+      const rem = drawnShapes.pop();
+      if (rem?.itemId) { measItems = measItems.filter(m => m.id !== rem.itemId); if (selectedItemId === rem.itemId) selectedItemId = measItems.length ? measItems[measItems.length - 1].id : null; }
+      if (rem && volStore[rem.tag]) { volHistory = volHistory.filter(i => i.tag !== rem.tag); measItems = measItems.filter(m => m.tag !== rem.tag); tryComputeVolume(rem.tag); }
+      if (rem?.tag === 'pht') { drawnShapes = drawnShapes.filter(s => s.tag !== 'pht'); measItems = measItems.filter(m => m.kind !== 'pht'); phtData = null; }
       if (mode === 'adjust') renderFocusSelector();
-      renderMeasItemsBar();
-      redrawCanvas();
-      st("Removed last measurement.");
+      renderMeasItemsBar(); redrawCanvas(); st("Removed last measurement.");
     }
   };
 
-  document.getElementById('btnClear').onclick = (e) => {
-    e.stopPropagation();
-    stopStrainLoop();
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    pts = [];
-    updateFinishTraceVisibility();
-    drawnShapes = [];
-    volHistory = [];
-    measItems = [];
-    selectedItemId = null;
-    calibs = { dist: [], vel: [], time: [] };
-    activeCalibIds = { dist: null, vel: null, time: null };
-    volStore = {
-      edv4: createEmptyVolEntry(),
-      edv2: createEmptyVolEntry(),
-      esv4: createEmptyVolEntry(),
-      esv2: createEmptyVolEntry(),
-      atrial: createEmptyVolEntry()
-    };
-    ['edv4', 'edv2', 'esv4', 'esv2', 'atrial'].forEach(updateVolumeLabel);
-    ['4c', '2c', '3c'].forEach(vk => {
-      const thick = strainStore[vk].thickMm;
-      strainStore[vk] = createEmptyStrainView(vk, strainStore[vk].title, strainStore[vk].segNames);
-      strainStore[vk].thickMm = thick;
-      updateStrainLabels(vk);
-    });
-    phtData = null;
-    vtiData = null;
-    vmaxData = null;
-    document.getElementById('btnVti').innerText = 'Doppler VTI Trace';
-    if (mode === 'adjust') renderFocusSelector();
-    renderCalibChips();
-    renderMeasItemsBar();
-    syncLiveCalibrationForCurrentFrame(false);
-    st("Cleared all overlays. Auto-calibration re-synced to current image.");
-  };
-
   document.getElementById('closeHud').onclick = (e) => {
-    e.stopPropagation();
-    stopStrainLoop();
-    clearTimeout(autoPlayCheckTimer);
-    clearTimeout(silentSyncTimer);
+    e.stopPropagation(); stopStrainLoop(); clearTimeout(autoPlayCheckTimer); clearTimeout(silentSyncTimer);
     document.removeEventListener('keydown', onOsimisKeyNav, true);
     document.removeEventListener('click', onOsimisThumbClick, true);
     document.removeEventListener('cornerstoneimagerendered', onCornerstoneImageRendered, true);
     container.remove();
   };
 
-  function st(txt) {
-    document.getElementById('hudOutput').innerHTML = txt;
-  }
+  function st(txt) { document.getElementById('hudOutput').innerHTML = txt; }
 
   function getClientCoords(e) {
-    if (e.touches && e.touches.length > 0) {
-      return { clientX: e.touches[0].clientX, clientY: e.touches[0].clientY };
-    }
-    if (e.changedTouches && e.changedTouches.length > 0) {
-      return { clientX: e.changedTouches[0].clientX, clientY: e.changedTouches[0].clientY };
-    }
+    if (e.touches && e.touches.length) return { clientX: e.touches[0].clientX, clientY: e.touches[0].clientY };
+    if (e.changedTouches && e.changedTouches.length) return { clientX: e.changedTouches[0].clientX, clientY: e.changedTouches[0].clientY };
     return { clientX: e.clientX, clientY: e.clientY };
   }
 
   function getCanvasCoords(e) {
-    const { clientX, clientY } = getClientCoords(e);
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    return {
-      x: (clientX - rect.left) * scaleX,
-      y: (clientY - rect.top) * scaleY
-    };
+    const { clientX, clientY } = getClientCoords(e), r = canvas.getBoundingClientRect();
+    return { x: (clientX - r.left) * (canvas.width / r.width), y: (clientY - r.top) * (canvas.height / r.height) };
   }
 
   function redrawCanvas() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    drawnShapes.forEach((shape) => {
+    drawnShapes.forEach(shape => {
       if (shape.visible === false) return;
-
       if (shape.type === 'strain_band') {
         const thickMm = parseFloat(strainThickSelect.value) || shape.thickMm || 3.0;
-        const scale = shape.cmPerPixel || getActiveDistScale();
-        const thickPx = scale ? ((thickMm / 10) / scale) : 10;
+        const sc = shape.cmPerPixel || getActiveDistScale();
+        const thickPx = sc ? ((thickMm / 10) / sc) : 10;
         const prog = shape.progress != null ? shape.progress : (shape.phase === 'es' ? 1.0 : 0.0);
-        drawTomTecStrainBandOnCtx(
-          ctx,
-          shape.pts,
-          thickPx,
-          prog,
-          shape.segStrains || null,
-          mode === 'adjust' && shape.tag === activeFocusTag,
-          shape.subType === 'strain_tracked' ? null : (shape.color || '#38bdf8'),
-          shape.subType === 'strain_tracked' ? null : (shape.fillColor || 'rgba(56,189,248,0.22)')
-        );
+        drawTomTecStrainBandOnCtx(ctx, shape.pts, thickPx, prog, shape.segStrains || null, mode === 'adjust' && shape.tag === activeFocusTag, shape.subType === 'strain_tracked' ? null : shape.color, shape.subType === 'strain_tracked' ? null : shape.fillColor);
         return;
       }
 
-      const isSelected = shape.itemId && shape.itemId === selectedItemId;
-
+      const sel = shape.itemId && shape.itemId === selectedItemId;
       ctx.beginPath();
-      if (shape.pts.length > 0) {
-        ctx.moveTo(shape.pts[0].x, shape.pts[0].y);
-        shape.pts.forEach(p => ctx.lineTo(p.x, p.y));
-      }
-      if (shape.fillColor) {
-        ctx.closePath();
-        ctx.fillStyle = shape.fillColor;
-        ctx.fill();
-      }
-      ctx.strokeStyle = shape.color || '#38bdf8';
-      ctx.lineWidth = isSelected ? 3.5 : 2;
-      ctx.stroke();
-
-      shape.pts.forEach((p) => {
-        ctx.fillStyle = isSelected ? '#ffffff' : '#f59e0b';
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, isSelected ? 4.5 : 3.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = shape.color || '#0f172a';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
+      if (shape.pts.length) { ctx.moveTo(shape.pts[0].x, shape.pts[0].y); shape.pts.forEach(p => ctx.lineTo(p.x, p.y)); }
+      if (shape.fillColor) { ctx.closePath(); ctx.fillStyle = shape.fillColor; ctx.fill(); }
+      ctx.strokeStyle = shape.color || '#64d2ff'; ctx.lineWidth = sel ? 3.2 : 2; ctx.stroke();
+      shape.pts.forEach(p => {
+        ctx.fillStyle = sel ? '#ffffff' : '#ffd60a'; ctx.beginPath(); ctx.arc(p.x, p.y, sel ? 4.2 : 3.2, 0, Math.PI * 2); ctx.fill();
       });
     });
 
     if (pts.length > 0) {
       if (isOpenStrainMode(mode)) {
         if (pts.length >= 2) {
-          const previewCurve = regularizeNormalsOnly(resampleOpenCurve(pts, 37), 2);
-          const thickMm = parseFloat(strainThickSelect.value) || 3.0;
-          const scale = getActiveDistScale();
-          const thickPx = scale ? ((thickMm / 10) / scale) : 10;
-          const col = mode.endsWith('_ed') ? '#38bdf8' : '#4ade80';
-          const fill = mode.endsWith('_ed') ? 'rgba(56,189,248,0.22)' : 'rgba(74,222,128,0.22)';
-          drawTomTecStrainBandOnCtx(ctx, previewCurve, thickPx, mode.endsWith('_es') ? 1.0 : 0.0, null, false, col, fill);
+          const preview = buildAnatomicalEndoCurve(pts);
+          const sc = getActiveDistScale(), thickMm = parseFloat(strainThickSelect.value) || 3.0;
+          const thickPx = sc ? ((thickMm / 10) / sc) : 10;
+          const col = mode.endsWith('_ed') ? '#64d2ff' : '#30d158';
+          const fill = mode.endsWith('_ed') ? 'rgba(100,210,255,0.22)' : 'rgba(48,209,88,0.22)';
+          drawTomTecStrainBandOnCtx(ctx, preview, thickPx, mode.endsWith('_es') ? 1.0 : 0.0, null, false, col, fill);
         }
         pts.forEach((p, idx) => {
-          ctx.fillStyle = (idx === pts.length - 1) ? '#22c55e' : '#f59e0b';
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.fillStyle = (idx === pts.length - 1) ? '#30d158' : '#ffd60a';
+          ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2); ctx.fill();
         });
         return;
       }
-
-      ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      pts.forEach(p => ctx.lineTo(p.x, p.y));
-      if (pts.length >= 2 && (mode.endsWith('_area') || mode === 'vti')) {
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
-        ctx.fill();
-      }
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      pts.forEach((p, idx) => {
-        ctx.fillStyle = (idx === pts.length - 1) ? '#22c55e' : '#f59e0b';
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, idx === pts.length - 1 ? 4.5 : 3.5, 0, Math.PI * 2);
-        ctx.fill();
-      });
+      ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); pts.forEach(p => ctx.lineTo(p.x, p.y));
+      if (pts.length >= 2 && (mode.endsWith('_area') || mode === 'vti')) { ctx.closePath(); ctx.fillStyle = 'rgba(100,210,255,0.22)'; ctx.fill(); }
+      ctx.strokeStyle = '#64d2ff'; ctx.lineWidth = 2; ctx.stroke();
+      pts.forEach((p, i) => { ctx.fillStyle = i === pts.length - 1 ? '#30d158' : '#ffd60a'; ctx.beginPath(); ctx.arc(p.x, p.y, 3.8, 0, Math.PI * 2); ctx.fill(); });
     }
   }
 
   function recalculateShape(shape) {
     if (shape.type === 'strain_band' && shape.viewKey && shape.phase) {
       const v = strainStore[shape.viewKey];
-      if (v) {
-        if (shape.phase === 'ed') v.edPtsScreen = shape.pts;
-        else if (shape.phase === 'es') v.esPtsScreen = shape.pts;
-        syncStrainViewToSimpsonEF(shape.viewKey);
-      }
+      if (v) { if (shape.phase === 'ed') v.edPtsScreen = shape.pts; else v.esPtsScreen = shape.pts; syncStrainViewToSimpsonEF(shape.viewKey); }
       return;
     }
-
-    if (shape.subType === 'area' || shape.subType === 'length') {
-      tryComputeVolume(shape.tag);
-    } else if (shape.subType === 'line') {
-      let pixelDist = Math.hypot(shape.pts[1].x - shape.pts[0].x, shape.pts[1].y - shape.pts[0].y);
-      const scale = shape.cmPerPixel;
-      const col = shape.color || '#22c55e';
-      if (scale) {
-        const cmVal = pixelDist * scale;
-        const html = `📏 <strong style="color:${col};">${shape.label || 'Line'}: ${cmVal.toFixed(2)} cm</strong>`;
-        upsertMeasItem({
-          id: shape.itemId,
-          kind: 'line',
-          tag: 'line',
-          label: `${shape.label || 'Line'} (${cmVal.toFixed(1)} cm)`,
-          color: col,
-          summaryHtml: html,
-          plainText: `${shape.label || 'Line'}: ${cmVal.toFixed(2)} cm`
-        });
-        st(html);
-      } else {
-        const html = `⚠️ ${shape.label || 'Line'} (${pixelDist.toFixed(1)} px, uncalibrated).`;
-        upsertMeasItem({
-          id: shape.itemId,
-          kind: 'line',
-          tag: 'line',
-          label: `${shape.label || 'Line'} (${pixelDist.toFixed(0)}px)`,
-          color: col,
-          summaryHtml: html,
-          plainText: `${shape.label || 'Line'}: ${pixelDist.toFixed(1)} px (uncalibrated)`
-        });
-        st(html);
-      }
+    if (shape.subType === 'area' || shape.subType === 'length') tryComputeVolume(shape.tag);
+    else if (shape.subType === 'line') {
+      const px = Math.hypot(shape.pts[1].x - shape.pts[0].x, shape.pts[1].y - shape.pts[0].y);
+      const txt = shape.cmPerPixel ? `${(px * shape.cmPerPixel).toFixed(2)} cm` : `${px.toFixed(0)} px`;
+      const html = `<strong style="color:${shape.color};">${shape.label || 'Line'}: ${txt}</strong>`;
+      upsertMeasItem({ id: shape.itemId, kind: 'line', tag: 'line', label: `${shape.label} ${txt}`, color: shape.color, summaryHtml: html, plainText: `${shape.label}: ${txt}` });
+      st(html);
     } else if (shape.subType === 'vmax') {
-      let vScale = shape.velocityPerPixelY != null ? shape.velocityPerPixelY : 1.0;
-      let vmax = Math.abs(shape.pts[0].y - shape.pts[1].y) * vScale;
-      let maxPg = 4 * Math.pow(vmax / 100, 2);
+      const vmax = Math.abs(shape.pts[0].y - shape.pts[1].y) * (shape.velocityPerPixelY ?? 1.0), maxPg = 4 * Math.pow(vmax / 100, 2);
       vmaxData = { vmax, maxPg };
-      const html = `⚡ Vmax: <strong>${vmax.toFixed(0)} cm/s</strong> | Max PG: <strong>${maxPg.toFixed(0)} mmHg</strong>`;
-      upsertMeasItem({
-        id: shape.itemId || 'vmax_main',
-        kind: 'vmax',
-        tag: 'vmax',
-        label: `VMAX (${vmax.toFixed(0)} cm/s)`,
-        color: shape.color || '#a855f7',
-        summaryHtml: html,
-        plainText: `Vmax: ${vmax.toFixed(0)} cm/s | Max PG: ${maxPg.toFixed(0)} mmHg`
-      });
+      const html = `Vmax: <strong>${vmax.toFixed(0)} cm/s</strong> | Max PG: <strong>${maxPg.toFixed(0)} mmHg</strong>`;
+      upsertMeasItem({ id: shape.itemId || 'vmax_main', kind: 'vmax', tag: 'vmax', label: `Vmax ${vmax.toFixed(0)}`, color: shape.color, summaryHtml: html, plainText: `Vmax ${vmax.toFixed(0)} cm/s | Max PG ${maxPg.toFixed(0)} mmHg` });
       st(html);
     } else if (shape.subType === 'pht_peak' || shape.subType === 'pht_slope') {
-      const peakShape = drawnShapes.find(s => s.tag === 'pht' && s.subType === 'pht_peak');
-      const slopeShape = drawnShapes.find(s => s.tag === 'pht' && s.subType === 'pht_slope');
-      if (peakShape && slopeShape) {
-        let m = computeTwoLinePht(peakShape.pts, slopeShape.pts, slopeShape.velocityPerPixelY, slopeShape.timePerPixelX);
-        phtData = m;
+      const pk = drawnShapes.find(s => s.tag === 'pht' && s.subType === 'pht_peak'), sl = drawnShapes.find(s => s.tag === 'pht' && s.subType === 'pht_slope');
+      if (pk && sl) {
+        const m = computeTwoLinePht(pk.pts, sl.pts, sl.velocityPerPixelY, sl.timePerPixelX); phtData = m;
         const html = formatPhtReadout(m);
-        upsertMeasItem({
-          id: 'pht_main',
-          kind: 'pht',
-          tag: 'pht',
-          label: `PHT (${m.phtMs.toFixed(0)} ms)`,
-          color: shape.color || '#38bdf8',
-          summaryHtml: html,
-          plainText: `PHT: ${m.phtMs.toFixed(0)} ms | MVA: ${m.mva} cm2 | Vmax: ${m.vMax.toFixed(0)} cm/s | Peak PG: ${m.peakPg.toFixed(0)} mmHg`
-        });
+        upsertMeasItem({ id: 'pht_main', kind: 'pht', tag: 'pht', label: `PHT ${m.phtMs.toFixed(0)}ms`, color: shape.color, summaryHtml: html, plainText: `PHT ${m.phtMs.toFixed(0)} ms | MVA ${m.mva} cm2` });
         st(html);
       }
     } else if (shape.subType === 'vti') {
-      let hemodynamics = computeVtiHemodynamics(shape.pts, shape.velocityPerPixelY, shape.timePerPixelX, shape.baselineY);
-      vtiData = hemodynamics;
-      document.getElementById('btnVti').innerText = `✅ VTI: ${hemodynamics.vtiCm.toFixed(1)} cm`;
-      const html = `🌊 Doppler VTI: <strong>${hemodynamics.vtiCm.toFixed(1)} cm</strong><br>• Vmax: ${hemodynamics.vMax.toFixed(0)} cm/s | Vmean: ${hemodynamics.vMean.toFixed(0)} cm/s<br>• Peak PG: ${hemodynamics.peakPg.toFixed(0)} mmHg | Mean PG: ${hemodynamics.meanPg.toFixed(0)} mmHg`;
-      upsertMeasItem({
-        id: shape.itemId || 'vti_main',
-        kind: 'vti',
-        tag: 'vti',
-        label: `VTI (${hemodynamics.vtiCm.toFixed(1)} cm)`,
-        color: shape.color || '#a855f7',
-        summaryHtml: html,
-        plainText: `VTI: ${hemodynamics.vtiCm.toFixed(1)} cm | Vmax: ${hemodynamics.vMax.toFixed(0)} cm/s | Vmean: ${hemodynamics.vMean.toFixed(0)} cm/s | Peak PG: ${hemodynamics.peakPg.toFixed(0)} mmHg | Mean PG: ${hemodynamics.meanPg.toFixed(0)} mmHg`
-      });
+      const h = computeVtiHemodynamics(shape.pts, shape.velocityPerPixelY, shape.timePerPixelX, shape.baselineY); vtiData = h;
+      document.getElementById('btnVti').innerText = `VTI: ${h.vtiCm.toFixed(1)} cm`;
+      const html = `VTI: <strong>${h.vtiCm.toFixed(1)} cm</strong> | Vmax ${h.vMax.toFixed(0)} cm/s<br>Peak/Mean PG: ${h.peakPg.toFixed(0)} / ${h.meanPg.toFixed(0)} mmHg`;
+      upsertMeasItem({ id: shape.itemId || 'vti_main', kind: 'vti', tag: 'vti', label: `VTI ${h.vtiCm.toFixed(1)}cm`, color: shape.color, summaryHtml: html, plainText: `VTI ${h.vtiCm.toFixed(1)} cm | Peak PG ${h.peakPg.toFixed(0)} mmHg` });
       st(html);
     }
   }
 
   async function finishActiveTrace() {
     await syncLiveCalibrationForCurrentFrame(false);
-
     if (isOpenStrainMode(mode) && pts.length > 2) {
-      const match = mode.match(/^strain_(4c|2c|3c)_(ed|es)$/);
-      const vk = match[1];
-      const phase = match[2];
+      const [, vk, phase] = mode.match(/^strain_(4c|2c|3c)_(ed|es)$/);
       const v = strainStore[vk];
-
       const ctxObj = getActiveCornerstoneContext();
       const frameIndex = ctxObj && typeof ctxObj.vp.getCurrentImageIdIndex === 'function' ? ctxObj.vp.getCurrentImageIdIndex() : 0;
-
-      const scale = getActiveDistScale();
-      const thickMm = parseFloat(strainThickSelect.value) || 3.0;
+      const scale = getActiveDistScale(), thickMm = parseFloat(strainThickSelect.value) || 3.0;
       v.thickMm = thickMm;
 
-      const smoothCurve = regularizeNormalsOnly(resampleOpenCurve(pts, 37), 2);
+      // Smooth Catmull-Rom Spline + True Anatomical Apex Split
+      const smoothCurve = buildAnatomicalEndoCurve(pts);
       const shapeTag = `strain${vk}_${phase}`;
       drawnShapes = drawnShapes.filter(s => s.tag !== shapeTag);
       drawnShapes.push({
-        type: 'strain_band',
-        subType: `strain_${phase}`,
-        tag: shapeTag,
-        viewKey: vk,
-        phase,
-        frameIndex,
-        thickMm,
-        cmPerPixel: scale,
-        visible: true,
-        pts: smoothCurve,
-        color: phase === 'ed' ? '#38bdf8' : '#4ade80',
-        fillColor: phase === 'ed' ? 'rgba(56,189,248,0.22)' : 'rgba(74,222,128,0.22)'
+        type: 'strain_band', subType: `strain_${phase}`, tag: shapeTag, viewKey: vk, phase, frameIndex,
+        thickMm, cmPerPixel: scale, visible: true, pts: smoothCurve,
+        color: phase === 'ed' ? '#64d2ff' : '#30d158',
+        fillColor: phase === 'ed' ? 'rgba(100,210,255,0.22)' : 'rgba(48,209,88,0.22)'
       });
 
-      if (phase === 'ed') {
-        v.edFrame = frameIndex;
-        v.edPtsScreen = smoothCurve;
-        v.edScaleCmPerPx = scale;
-      } else {
-        v.esFrame = frameIndex;
-        v.esPtsScreen = smoothCurve;
-        v.esScaleCmPerPx = scale;
-      }
+      if (phase === 'ed') { v.edFrame = frameIndex; v.edPtsScreen = smoothCurve; v.edScaleCmPerPx = scale; }
+      else { v.esFrame = frameIndex; v.esPtsScreen = smoothCurve; v.esScaleCmPerPx = scale; }
 
-      pts = [];
-      updateFinishTraceVisibility();
-      updateStrainLabels(vk);
-      syncStrainViewToSimpsonEF(vk);
-      redrawCanvas();
+      pts = []; updateFinishTraceVisibility(); updateStrainLabels(vk); syncStrainViewToSimpsonEF(vk); redrawCanvas();
 
       if (phase === 'ed' && !v.esPtsScreen) {
         disableMeasurements();
         drawnShapes.forEach(s => { if (s.tag === shapeTag) s.visible = false; });
         redrawCanvas();
-        st(`✅ <strong>${v.title} ED</strong> locked on Frame ${frameIndex + 1} (hidden so ES view stays clear). Scroll clip to <strong>ES</strong> frame and click <strong>ES</strong>.`);
+        st(`<strong>${v.title} ED</strong> locked (Frame ${frameIndex + 1}). Scroll to <strong>ES</strong> frame and click <strong>ES</strong>.`);
       } else if (v.edPtsScreen && v.esPtsScreen) {
-        st(`✅ <strong>${v.title} ED & ES</strong> ready! Click <strong>Move</strong> to drag/fine-tune dots, or click <strong>⚡ Track</strong>.`);
+        st(`<strong>${v.title} ED & ES</strong> ready. Click <strong>Track</strong> to run speckle tracking.`);
       }
       return;
     }
 
     if (mode.endsWith('_area') && pts.length > 2) {
-      const targetTag = mode.replace('_area', '');
-      const manualDist = getActiveCalib('dist');
-      const scale = manualDist ? manualDist.valuePerPx : getActiveDistScale();
-      const col = manualDist ? manualDist.color : '#38bdf8';
-
-      let tracePts = [...pts];
-      drawnShapes = drawnShapes.filter(s => !(s.tag === targetTag && s.subType === 'area'));
-      drawnShapes.push({
-        type: targetTag === 'atrial' ? 'atrial_trace' : 'simpson',
-        subType: 'area',
-        tag: targetTag,
-        itemId: `vol_${targetTag}`,
-        cmPerPixel: scale,
-        visible: true,
-        pts: tracePts,
-        color: col,
-        fillColor: 'rgba(56, 189, 248, 0.22)'
-      });
-      pts = [];
-      updateFinishTraceVisibility();
-      redrawCanvas();
-      tryComputeVolume(targetTag);
+      const tag = mode.replace('_area', ''), md = getActiveCalib('dist'), sc = md ? md.valuePerPx : getActiveDistScale(), col = md ? md.color : '#64d2ff';
+      drawnShapes = drawnShapes.filter(s => !(s.tag === tag && s.subType === 'area'));
+      drawnShapes.push({ type: tag === 'atrial' ? 'atrial_trace' : 'simpson', subType: 'area', tag, itemId: `vol_${tag}`, cmPerPixel: sc, visible: true, pts: [...pts], color: col, fillColor: 'rgba(100,210,255,0.2)' });
+      pts = []; updateFinishTraceVisibility(); redrawCanvas(); tryComputeVolume(tag);
     } else if (mode === 'vti' && pts.length > 2) {
-      const activeVelCalib = getActiveVelCalib();
-      const activeTimeCalib = getActiveTimeCalib();
-      const vScale = activeVelCalib ? activeVelCalib.valuePerPx : 1.0;
-      const tScale = activeTimeCalib ? activeTimeCalib.valuePerPx : 0.01;
-      const bY = activeVelCalib ? activeVelCalib.baselineY : null;
-      const col = activeVelCalib ? activeVelCalib.color : '#a855f7';
-      const vtiCount = measItems.filter(m => m.kind === 'vti').length + 1;
-      const itemId = 'vti_' + Date.now() + '_' + vtiCount;
-
-      let vtiPts = [...pts];
-      drawnShapes.push({
-        type: 'vti_trace',
-        subType: 'vti',
-        tag: 'vti',
-        itemId,
-        velocityPerPixelY: vScale,
-        timePerPixelX: tScale,
-        baselineY: bY,
-        visible: true,
-        pts: vtiPts,
-        color: col,
-        fillColor: 'rgba(168, 85, 247, 0.2)'
-      });
-      pts = [];
-      updateFinishTraceVisibility();
-      redrawCanvas();
-
-      let hemodynamics = computeVtiHemodynamics(vtiPts, vScale, tScale, bY);
-      vtiData = hemodynamics;
-      document.getElementById('btnVti').innerText = `✅ VTI: ${hemodynamics.vtiCm.toFixed(1)} cm`;
-      const html = `🌊 Doppler VTI: <strong>${hemodynamics.vtiCm.toFixed(1)} cm</strong><br>• Vmax: ${hemodynamics.vMax.toFixed(0)} cm/s | Vmean: ${hemodynamics.vMean.toFixed(0)} cm/s<br>• Peak PG: ${hemodynamics.peakPg.toFixed(0)} mmHg | Mean PG: ${hemodynamics.meanPg.toFixed(0)} mmHg`;
-      upsertMeasItem({
-        id: itemId,
-        kind: 'vti',
-        tag: 'vti',
-        label: `VTI${vtiCount} (${hemodynamics.vtiCm.toFixed(1)}cm)`,
-        color: col,
-        summaryHtml: html,
-        plainText: `VTI ${vtiCount}: ${hemodynamics.vtiCm.toFixed(1)} cm | Vmax: ${hemodynamics.vMax.toFixed(0)} cm/s | Vmean: ${hemodynamics.vMean.toFixed(0)} cm/s | Peak PG: ${hemodynamics.peakPg.toFixed(0)} mmHg | Mean PG: ${hemodynamics.meanPg.toFixed(0)} mmHg`
-      });
-      st(html);
+      const vc = getActiveVelCalib(), tc = getActiveTimeCalib();
+      const vScale = vc ? vc.valuePerPx : 1.0, tScale = tc ? tc.valuePerPx : 0.01, bY = vc ? vc.baselineY : null, col = vc ? vc.color : '#bf5af2';
+      const itemId = 'vti_' + Date.now();
+      const shape = { type: 'vti_trace', subType: 'vti', tag: 'vti', itemId, velocityPerPixelY: vScale, timePerPixelX: tScale, baselineY: bY, visible: true, pts: [...pts], color: col, fillColor: 'rgba(191,90,242,0.2)' };
+      drawnShapes.push(shape); pts = []; updateFinishTraceVisibility(); redrawCanvas(); recalculateShape(shape);
     }
   }
 
-  finishTraceBtn.onclick = (e) => {
-    e.stopPropagation();
-    finishActiveTrace();
-  };
+  finishTraceBtn.onclick = (e) => { e.stopPropagation(); finishActiveTrace(); };
 
   canvas.oncontextmenu = (e) => {
     e.preventDefault();
-    const coords = getCanvasCoords(e);
-    let deletedShape = null;
-
-    drawnShapes = drawnShapes.filter((shape) => {
-      if (shape.visible === false || deletedShape) return true;
-      let hit = shape.pts.some(p => Math.hypot(p.x - coords.x, p.y - coords.y) < 15);
-      if (hit) {
-        deletedShape = shape;
-        return false;
-      }
-      return true;
-    });
-
-    if (deletedShape) {
-      if (deletedShape.itemId) {
-        measItems = measItems.filter(m => m.id !== deletedShape.itemId);
-        if (selectedItemId === deletedShape.itemId) {
-          selectedItemId = measItems.length > 0 ? measItems[measItems.length - 1].id : null;
-        }
-      }
-      if (volStore[deletedShape.tag]) {
-        volHistory = volHistory.filter(item => item.tag !== deletedShape.tag);
-        measItems = measItems.filter(m => m.tag !== deletedShape.tag);
-        tryComputeVolume(deletedShape.tag);
-      }
-      if (deletedShape.tag === 'pht') {
-        drawnShapes = drawnShapes.filter(s => s.tag !== 'pht');
-        measItems = measItems.filter(m => m.kind !== 'pht');
-        phtData = null;
-      }
-      if (deletedShape.subType === 'vti' && !measItems.some(m => m.kind === 'vti')) {
-        vtiData = null;
-        document.getElementById('btnVti').innerText = 'Doppler VTI Trace';
-      }
-      if (deletedShape.subType === 'vmax' && !measItems.some(m => m.kind === 'vmax')) {
-        vmaxData = null;
-      }
-
-      if (mode === 'adjust') renderFocusSelector();
-      renderMeasItemsBar();
-      redrawCanvas();
-      st(`🗑️ Deleted ${deletedShape.tag.toUpperCase()} (${deletedShape.subType}).`);
+    const c = getCanvasCoords(e); let del = null;
+    drawnShapes = drawnShapes.filter(s => { if (s.visible === false || del) return true; if (s.pts.some(p => Math.hypot(p.x - c.x, p.y - c.y) < 15)) { del = s; return false; } return true; });
+    if (del) {
+      if (del.itemId) removeMeasItemById(del.itemId);
+      else { redrawCanvas(); st(`Deleted ${del.tag}.`); }
     }
   };
 
   async function handleCanvasPointerDown(e, isTouch = false) {
-    const { clientX, clientY } = getClientCoords(e);
-    const panelRect = hudPanel.getBoundingClientRect();
-    if (clientX >= panelRect.left && clientX <= panelRect.right &&
-        clientY >= panelRect.top && clientY <= panelRect.bottom) {
-      return;
-    }
+    const { clientX, clientY } = getClientCoords(e), pr = hudPanel.getBoundingClientRect();
+    if (clientX >= pr.left && clientX <= pr.right && clientY >= pr.top && clientY <= pr.bottom) return;
 
     const coords = getCanvasCoords(e);
-
     if (mode === 'adjust') {
-      const hitRadius = isTouch ? 24 : 14;
-      let found = null;
-      let minDist = Infinity;
+      const hitRad = isTouch ? 24 : 15; let found = null, minD = Infinity;
       drawnShapes.forEach((shape, sIdx) => {
         if (shape.visible === false) return;
         const step = shape.type === 'strain_band' ? 3 : 1;
         for (let pIdx = 0; pIdx < shape.pts.length; pIdx += step) {
-          const p = shape.pts[pIdx];
-          let dist = Math.hypot(p.x - coords.x, p.y - coords.y);
-          if (dist < hitRadius && dist < minDist) {
-            minDist = dist;
-            found = { shapeIndex: sIdx, pointIndex: pIdx };
-          }
+          const d = Math.hypot(shape.pts[pIdx].x - coords.x, shape.pts[pIdx].y - coords.y);
+          if (d < hitRad && d < minD) { minD = d; found = { shapeIndex: sIdx, pointIndex: pIdx }; }
         }
       });
-
-      if (found) {
-        draggedPointInfo = found;
-        canvas.style.cursor = 'grabbing';
-      }
+      if (found) { draggedPointInfo = found; canvas.style.cursor = 'grabbing'; }
       return;
     }
 
     if (mode === 'off') return;
-
-    if (pts.length === 0) {
-      await syncLiveCalibrationForCurrentFrame(false);
-    }
-
-    pts.push(coords);
-    updateFinishTraceVisibility();
-    redrawCanvas();
+    if (pts.length === 0) await syncLiveCalibrationForCurrentFrame(false);
+    pts.push(coords); updateFinishTraceVisibility(); redrawCanvas();
 
     if (mode === 'calibration' && pts.length === 2) {
-      const pixelDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      const userCm = prompt("Manual Distance Override: Enter physical distance in cm:", "3.0");
-      if (userCm && !isNaN(userCm) && parseFloat(userCm) > 0 && pixelDist > 0) {
-        const scale = parseFloat(userCm) / pixelDist;
-        const col = nextColor();
-        const id = 'dcalib_' + Date.now();
-        const label = `D${calibs.dist.length + 1} (${parseFloat(userCm).toFixed(1)}cm)`;
-        calibs.dist.push({ id, label, valuePerPx: scale, color: col });
-        activeCalibIds.dist = id;
+      const px = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const val = parseFloat(prompt("Physical distance (cm):", "3.0"));
+      if (val > 0 && px > 0) {
+        const col = nextColor(), id = 'dcalib_' + Date.now(), label = `D${calibs.dist.length + 1} (${val.toFixed(1)}cm)`;
+        calibs.dist.push({ id, label, valuePerPx: val / px, color: col }); activeCalibIds.dist = id;
         drawnShapes.push({ type: 'line', subType: 'calibration', tag: 'calib', calibId: id, visible: true, pts: [...pts], color: col });
-        renderCalibChips();
-        st(`✅ Added Manual Override <strong style="color:${col};">${label}</strong> (${(scale * 10).toFixed(4)} mm/px).`);
+        renderCalibChips(); st(`Added override <strong>${label}</strong>.`);
       }
-      pts = [];
-      redrawCanvas();
+      pts = []; redrawCanvas();
     } else if (mode === 'vti_calibration' && pts.length === 2) {
-      const bY = pts[0].y;
-      const pixelDistY = Math.abs(pts[1].y - pts[0].y);
-      const userVel = prompt("Manual Velocity Override: Enter velocity in cm/s for Point 2:", "200");
-      if (userVel && !isNaN(userVel) && pixelDistY > 0) {
-        const scale = parseFloat(userVel) / pixelDistY;
-        const col = nextColor();
-        const id = 'vcalib_' + Date.now();
-        const label = `V${calibs.vel.length + 1} (${parseFloat(userVel).toFixed(0)}cm/s)`;
-        calibs.vel.push({ id, label, valuePerPx: scale, baselineY: bY, color: col });
-        activeCalibIds.vel = id;
+      const px = Math.abs(pts[1].y - pts[0].y), val = parseFloat(prompt("Velocity (cm/s):", "200"));
+      if (val > 0 && px > 0) {
+        const col = nextColor(), id = 'vcalib_' + Date.now(), label = `V${calibs.vel.length + 1} (${val.toFixed(0)}cm/s)`;
+        calibs.vel.push({ id, label, valuePerPx: val / px, baselineY: pts[0].y, color: col }); activeCalibIds.vel = id;
         drawnShapes.push({ type: 'line', subType: 'vti_calib', tag: 'vcalib', calibId: id, visible: true, pts: [...pts], color: col });
-        renderCalibChips();
-        st(`✅ Added Manual Override <strong style="color:${col};">${label}</strong> (${scale.toFixed(2)} (cm/s)/px).`);
+        renderCalibChips(); st(`Added override <strong>${label}</strong>.`);
       }
-      pts = [];
-      redrawCanvas();
+      pts = []; redrawCanvas();
     } else if (mode === 'time_calibration' && pts.length === 2) {
-      const pixelDistX = Math.abs(pts[1].x - pts[0].x);
-      const userSec = prompt("Manual Time Override: Enter exact time span in seconds:", "1.0");
-      if (userSec && !isNaN(userSec) && pixelDistX > 0) {
-        const scale = parseFloat(userSec) / pixelDistX;
-        const col = nextColor();
-        const id = 'tcalib_' + Date.now();
-        const label = `T${calibs.time.length + 1} (${parseFloat(userSec).toFixed(2)}s)`;
-        calibs.time.push({ id, label, valuePerPx: scale, color: col });
-        activeCalibIds.time = id;
+      const px = Math.abs(pts[1].x - pts[0].x), val = parseFloat(prompt("Time span (sec):", "1.0"));
+      if (val > 0 && px > 0) {
+        const col = nextColor(), id = 'tcalib_' + Date.now(), label = `T${calibs.time.length + 1} (${val.toFixed(2)}s)`;
+        calibs.time.push({ id, label, valuePerPx: val / px, color: col }); activeCalibIds.time = id;
         drawnShapes.push({ type: 'line', subType: 'time_calib', tag: 'tcalib', calibId: id, visible: true, pts: [...pts], color: col });
-        renderCalibChips();
-        st(`✅ Added Manual Override <strong style="color:${col};">${label}</strong> (${(scale * 1000).toFixed(2)} ms/px).`);
+        renderCalibChips(); st(`Added override <strong>${label}</strong>.`);
       }
-      pts = [];
-      redrawCanvas();
+      pts = []; redrawCanvas();
     } else if (mode === 'line' && pts.length === 2) {
-      const pixelDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      const manualDist = getActiveCalib('dist');
-      const scale = manualDist ? manualDist.valuePerPx : getActiveDistScale();
-      const col = manualDist ? manualDist.color : nextColor();
-      const lineCount = measItems.filter(m => m.kind === 'line').length + 1;
-      const itemId = 'line_' + Date.now() + '_' + lineCount;
-      const lineLabel = `Line ${lineCount}`;
-
-      drawnShapes.push({
-        type: 'line',
-        subType: 'line',
-        tag: 'line',
-        itemId,
-        label: lineLabel,
-        cmPerPixel: scale,
-        visible: true,
-        pts: [...pts],
-        color: col
-      });
-      redrawCanvas();
-
-      if (scale) {
-        const cmVal = pixelDist * scale;
-        const html = `📏 <strong style="color:${col};">${lineLabel}: ${cmVal.toFixed(2)} cm</strong>`;
-        upsertMeasItem({
-          id: itemId,
-          kind: 'line',
-          tag: 'line',
-          label: `L${lineCount} (${cmVal.toFixed(1)} cm)`,
-          color: col,
-          summaryHtml: html,
-          plainText: `${lineLabel}: ${cmVal.toFixed(2)} cm`
-        });
-        st(html);
-      } else {
-        const html = `⚠️ ${lineLabel} recorded (${pixelDist.toFixed(1)} px, no DICOM scale).`;
-        upsertMeasItem({
-          id: itemId,
-          kind: 'line',
-          tag: 'line',
-          label: `L${lineCount} (${pixelDist.toFixed(0)}px)`,
-          color: col,
-          summaryHtml: html,
-          plainText: `${lineLabel}: ${pixelDist.toFixed(1)} px (uncalibrated)`
-        });
-        st(html);
-      }
-      pts = [];
+      const md = getActiveCalib('dist'), sc = md ? md.valuePerPx : getActiveDistScale(), col = md ? md.color : nextColor();
+      const cnt = measItems.filter(m => m.kind === 'line').length + 1;
+      const shape = { type: 'line', subType: 'line', tag: 'line', itemId: 'line_' + Date.now(), label: `L${cnt}`, cmPerPixel: sc, visible: true, pts: [...pts], color: col };
+      drawnShapes.push(shape); pts = []; redrawCanvas(); recalculateShape(shape);
     } else if (mode === 'vmax' && pts.length === 2) {
-      const activeVelCalib = getActiveVelCalib();
-      const vScale = activeVelCalib ? activeVelCalib.valuePerPx : 1.0;
-      const col = activeVelCalib ? activeVelCalib.color : '#a855f7';
-      const itemId = 'vmax_' + Date.now();
-      drawnShapes.push({
-        type: 'line',
-        subType: 'vmax',
-        tag: 'vmax',
-        itemId,
-        velocityPerPixelY: vScale,
-        visible: true,
-        pts: [...pts],
-        color: col
-      });
-      redrawCanvas();
-      let vmax = Math.abs(pts[0].y - pts[1].y) * vScale;
-      let maxPg = 4 * Math.pow(vmax / 100, 2);
-      vmaxData = { vmax, maxPg };
-      const html = `⚡ Vmax: <strong>${vmax.toFixed(0)} cm/s</strong> | Max PG: <strong>${maxPg.toFixed(0)} mmHg</strong>`;
-      upsertMeasItem({
-        id: itemId,
-        kind: 'vmax',
-        tag: 'vmax',
-        label: `VMAX (${vmax.toFixed(0)})`,
-        color: col,
-        summaryHtml: html,
-        plainText: `Vmax: ${vmax.toFixed(0)} cm/s | Max PG: ${maxPg.toFixed(0)} mmHg`
-      });
-      st(html);
-      pts = [];
+      const vc = getActiveVelCalib();
+      const shape = { type: 'line', subType: 'vmax', tag: 'vmax', itemId: 'vmax_' + Date.now(), velocityPerPixelY: vc ? vc.valuePerPx : 1.0, visible: true, pts: [...pts], color: vc ? vc.color : '#bf5af2' };
+      drawnShapes.push(shape); pts = []; redrawCanvas(); recalculateShape(shape);
     } else if (mode === 'pht_peak' && pts.length === 2) {
-      const activeVelCalib = getActiveVelCalib();
-      const col = activeVelCalib ? activeVelCalib.color : '#a855f7';
-      drawnShapes.push({
-        type: 'line',
-        subType: 'pht_peak',
-        tag: 'pht',
-        itemId: 'pht_main',
-        velocityPerPixelY: activeVelCalib ? activeVelCalib.valuePerPx : 1.0,
-        visible: true,
-        pts: [...pts],
-        color: col
-      });
-      pts = [];
-      mode = 'pht_slope';
-      redrawCanvas();
-      st("PHT Step 2/2: Now draw Line 2 along the velocity slope (2 clicks).");
+      const vc = getActiveVelCalib();
+      drawnShapes.push({ type: 'line', subType: 'pht_peak', tag: 'pht', itemId: 'pht_main', velocityPerPixelY: vc ? vc.valuePerPx : 1.0, visible: true, pts: [...pts], color: vc ? vc.color : '#bf5af2' });
+      pts = []; mode = 'pht_slope'; redrawCanvas(); st("PHT 2/2: Draw slope line (2 clicks).");
     } else if (mode === 'pht_slope' && pts.length === 2) {
-      const activeVelCalib = getActiveVelCalib();
-      const activeTimeCalib = getActiveTimeCalib();
-      const vScale = activeVelCalib ? activeVelCalib.valuePerPx : 1.0;
-      const tScale = activeTimeCalib ? activeTimeCalib.valuePerPx : 0.01;
-      const col = activeVelCalib ? activeVelCalib.color : '#38bdf8';
-
-      drawnShapes.push({
-        type: 'line',
-        subType: 'pht_slope',
-        tag: 'pht',
-        itemId: 'pht_main',
-        velocityPerPixelY: vScale,
-        timePerPixelX: tScale,
-        visible: true,
-        pts: [...pts],
-        color: col
-      });
-      const peakShape = drawnShapes.find(s => s.tag === 'pht' && s.subType === 'pht_peak');
-      if (peakShape) {
-        let m = computeTwoLinePht(peakShape.pts, pts, vScale, tScale);
-        phtData = m;
-        const html = formatPhtReadout(m);
-        upsertMeasItem({
-          id: 'pht_main',
-          kind: 'pht',
-          tag: 'pht',
-          label: `PHT (${m.phtMs.toFixed(0)}ms)`,
-          color: col,
-          summaryHtml: html,
-          plainText: `PHT: ${m.phtMs.toFixed(0)} ms | MVA: ${m.mva} cm2 | Vmax: ${m.vMax.toFixed(0)} cm/s | Peak PG: ${m.peakPg.toFixed(0)} mmHg`
-        });
-        st(html);
-      }
-      pts = [];
-      mode = 'pht';
-      redrawCanvas();
+      const vc = getActiveVelCalib(), tc = getActiveTimeCalib();
+      const shape = { type: 'line', subType: 'pht_slope', tag: 'pht', itemId: 'pht_main', velocityPerPixelY: vc ? vc.valuePerPx : 1.0, timePerPixelX: tc ? tc.valuePerPx : 0.01, visible: true, pts: [...pts], color: '#64d2ff' };
+      drawnShapes.push(shape); pts = []; mode = 'pht'; redrawCanvas(); recalculateShape(shape);
     } else if (mode.endsWith('_length') && pts.length === 2) {
-      const targetTag = mode.replace('_length', '');
-      const manualDist = getActiveCalib('dist');
-      const scale = manualDist ? manualDist.valuePerPx : getActiveDistScale();
-      const col = manualDist ? manualDist.color : '#f59e0b';
-
-      drawnShapes = drawnShapes.filter(s => !(s.tag === targetTag && s.subType === 'length'));
-      drawnShapes.push({
-        type: 'line',
-        subType: 'length',
-        tag: targetTag,
-        itemId: `vol_${targetTag}`,
-        cmPerPixel: scale,
-        visible: true,
-        pts: [...pts],
-        color: col
-      });
-      redrawCanvas();
-      pts = [];
-      tryComputeVolume(targetTag);
+      const tag = mode.replace('_length', ''), md = getActiveCalib('dist'), sc = md ? md.valuePerPx : getActiveDistScale();
+      drawnShapes = drawnShapes.filter(s => !(s.tag === tag && s.subType === 'length'));
+      drawnShapes.push({ type: 'line', subType: 'length', tag, itemId: `vol_${tag}`, cmPerPixel: sc, visible: true, pts: [...pts], color: md ? md.color : '#ff9f0a' });
+      pts = []; redrawCanvas(); tryComputeVolume(tag);
     }
   }
 
   function handleCanvasPointerMove(e) {
     if (!draggedPointInfo || mode !== 'adjust') return;
-    const coords = getCanvasCoords(e);
-    let shape = drawnShapes[draggedPointInfo.shapeIndex];
+    const coords = getCanvasCoords(e), shape = drawnShapes[draggedPointInfo.shapeIndex];
     if (!shape) return;
-    if (shape.type === 'strain_band') {
-      applySmoothStrainDrag(shape.pts, draggedPointInfo.pointIndex, coords);
-    } else {
-      shape.pts[draggedPointInfo.pointIndex] = coords;
-    }
-    recalculateShape(shape);
-    redrawCanvas();
+    if (shape.type === 'strain_band') applySmoothStrainDrag(shape.pts, draggedPointInfo.pointIndex, coords);
+    else shape.pts[draggedPointInfo.pointIndex] = coords;
+    recalculateShape(shape); redrawCanvas();
   }
 
   function handleCanvasPointerUp() {
-    if (draggedPointInfo) {
-      draggedPointInfo = null;
-      if (mode === 'adjust') canvas.style.cursor = 'grab';
-    }
+    if (draggedPointInfo) { draggedPointInfo = null; if (mode === 'adjust') canvas.style.cursor = 'grab'; }
   }
 
-  canvas.onmousedown = (e) => {
-    if (e.button !== 0) return;
-    handleCanvasPointerDown(e, false);
-  };
-
-  canvas.onmousemove = (e) => {
-    handleCanvasPointerMove(e);
-  };
-
-  canvas.onmouseup = () => {
-    handleCanvasPointerUp();
-  };
-
-  canvas.addEventListener('touchstart', (e) => {
-    if (mode === 'off') return;
-    e.preventDefault();
-    handleCanvasPointerDown(e, true);
-  }, { passive: false });
-
-  canvas.addEventListener('touchmove', (e) => {
-    if (mode === 'off') return;
-    e.preventDefault();
-    handleCanvasPointerMove(e);
-  }, { passive: false });
-
-  canvas.addEventListener('touchend', (e) => {
-    if (mode === 'off') return;
-    e.preventDefault();
-    handleCanvasPointerUp();
-  }, { passive: false });
-
+  canvas.onmousedown = (e) => { if (e.button === 0) handleCanvasPointerDown(e, false); };
+  canvas.onmousemove = (e) => handleCanvasPointerMove(e);
+  canvas.onmouseup = () => handleCanvasPointerUp();
+  canvas.addEventListener('touchstart', (e) => { if (mode === 'off') return; e.preventDefault(); handleCanvasPointerDown(e, true); }, { passive: false });
+  canvas.addEventListener('touchmove', (e) => { if (mode === 'off') return; e.preventDefault(); handleCanvasPointerMove(e); }, { passive: false });
+  canvas.addEventListener('touchend', (e) => { if (mode === 'off') return; e.preventDefault(); handleCanvasPointerUp(); }, { passive: false });
   canvas.ondblclick = (e) => {
     if (mode === 'off' || mode === 'adjust') return;
-
-    const panelRect = hudPanel.getBoundingClientRect();
-    if (e.clientX >= panelRect.left && e.clientX <= panelRect.right &&
-        e.clientY >= panelRect.top && e.clientY <= panelRect.bottom) {
-      return;
-    }
-
+    const pr = hudPanel.getBoundingClientRect();
+    if (e.clientX >= pr.left && e.clientX <= pr.right && e.clientY >= pr.top && e.clientY <= pr.bottom) return;
     finishActiveTrace();
   };
 })();
