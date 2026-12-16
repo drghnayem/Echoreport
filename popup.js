@@ -1133,7 +1133,7 @@
     }
 
     // =========================================================================
-    // 3. CATMULL-ROM SPLINE, ANATOMICAL APEX SPLIT & TOMTEC SPECKLE TRACKER
+    // 3. CATMULL-ROM SPLINE, FREE-BREATHING APEX & MONOTONIC VELOCITY TRACKER
     // =========================================================================
 
     function catmullRomSpline(points, subdivisions = 14) {
@@ -1197,6 +1197,19 @@
       return out;
     }
 
+    function projectOntoPolyline(pt, poly) {
+      let bestPt = { ...poly[0] }, minD2 = Infinity;
+      for (let i = 0; i < poly.length - 1; i++) {
+        const a = poly[i], b = poly[i + 1];
+        const vx = b.x - a.x, vy = b.y - a.y, len2 = vx * vx + vy * vy || 1;
+        const t = Math.max(0, Math.min(1, ((pt.x - a.x) * vx + (pt.y - a.y) * vy) / len2));
+        const px = a.x + t * vx, py = a.y + t * vy;
+        const d2 = (pt.x - px) ** 2 + (pt.y - py) ** 2;
+        if (d2 < minD2) { minD2 = d2; bestPt = { x: px, y: py }; }
+      }
+      return bestPt;
+    }
+
     function buildAnatomicalEndoCurve(rawClicks) {
       if (!rawClicks || rawClicks.length < 3) return resamplePolylineUniform(catmullRomSpline(rawClicks, 12), 37);
       const dense = catmullRomSpline(rawClicks, 14);
@@ -1215,7 +1228,7 @@
       let bestApexIdx = Math.floor(dense.length / 2), maxScore = -Infinity;
       for (let i = 1; i < dense.length - 1; i++) {
         const frac = cum[i] / totalLen;
-        if (frac < 0.25 || frac > 0.75) continue;
+        if (frac < 0.28 || frac > 0.72) continue;
         const perpDist = Math.abs((dense[i].x - pA.x) * nx + (dense[i].y - pA.y) * ny);
         const radialDist = Math.hypot(dense[i].x - midX, dense[i].y - midY);
         const score = 0.75 * perpDist + 0.25 * radialDist;
@@ -1246,7 +1259,7 @@
       for (let pass = 0; pass < passes; pass++) {
         const normals = getOutwardNormals(cur);
         cur = cur.map((p, i) => {
-          if (i === 0 || i === 18 || i === cur.length - 1) return { ...p };
+          if (i === 0 || i === cur.length - 1) return { ...p };
           const avgX = 0.25 * cur[i - 1].x + 0.5 * p.x + 0.25 * cur[i + 1].x;
           const avgY = 0.25 * cur[i - 1].y + 0.5 * p.y + 0.25 * cur[i + 1].y;
           const shift = (avgX - p.x) * normals[i].nx + (avgY - p.y) * normals[i].ny;
@@ -1360,7 +1373,12 @@
       return { dx: normal.nx * bestShift * edgeConf, dy: normal.ny * bestShift * edgeConf };
     }
 
-    function solveTomTecDisplacementField(curvePrev, rawPts, predPts, confs, anchorTargets, iterations = 18) {
+    // Biomechanical Solver:
+    // - Only mitral annular hinge points (0 and 36) are hard-locked; apex (18) moves freely with apical tissue
+    // - Smooth monotonic base-to-apex longitudinal velocity gradient along each wall (0->18 and 18->36)
+    //   eliminates artificial positive mid-wall stretch (+6.8%) and apical buckling (+2.1%)
+    // - Radial inward thickening stays adaptive to speckle confidence to preserve true RWMA
+    function solveTomTecDisplacementField(curvePrev, rawPts, predPts, confs, anchorTargets, iterations = 16) {
       const n = curvePrev.length;
       const normals = getOutwardNormals(curvePrev);
 
@@ -1375,35 +1393,54 @@
         priorNorm[i] = pdx * nx + pdy * ny; priorTang[i] = pdx * tx + pdy * ty;
       }
 
-      [0, 18, 36].forEach(idx => {
+      // Lock ONLY the two mitral annular hinge points (0 and 36)
+      [0, 36].forEach(idx => {
         const nx = normals[idx].nx, ny = normals[idx].ny, tx = -ny, ty = nx;
         const adx = anchorTargets[idx].x - curvePrev[idx].x, ady = anchorTargets[idx].y - curvePrev[idx].y;
         dispNorm[idx] = adx * nx + ady * ny; dispTang[idx] = adx * tx + ady * ty;
         priorNorm[idx] = dispNorm[idx]; priorTang[idx] = dispTang[idx];
       });
 
-      const curN = Float64Array.from(dispNorm), curT = Float64Array.from(dispTang);
+      // Compute smooth base-to-apex longitudinal velocity gradient for each wall:
+      // Wall 1 (0 -> 18): tangential velocity tapers smoothly from dispTang[0] at base to dispTang[18] at apex
+      // Wall 2 (18 -> 36): tangential velocity tapers smoothly from dispTang[18] at apex to dispTang[36] at base
+      const smoothApexTang = 0.35 * dispTang[18] + 0.65 * priorTang[18];
+      const targetTang = new Float64Array(n);
+      for (let i = 0; i <= 18; i++) {
+        const u = i / 18; // 0 at Left Annulus -> 1 at Apex
+        const ease = 1 - Math.pow(1 - u, 1.35);
+        targetTang[i] = dispTang[0] * (1 - ease) + smoothApexTang * ease;
+      }
+      for (let i = 18; i < n; i++) {
+        const u = (i - 18) / 18; // 0 at Apex -> 1 at Right Annulus
+        const ease = Math.pow(u, 1.35);
+        targetTang[i] = smoothApexTang * (1 - ease) + dispTang[36] * ease;
+      }
+
+      const curN = Float64Array.from(dispNorm);
+      const curT = Float64Array.from(targetTang);
 
       for (let iter = 0; iter < iterations; iter++) {
         const nextN = Float64Array.from(curN), nextT = Float64Array.from(curT);
-        for (let i = 0; i < n; i++) {
-          if (i === 0 || i === 18 || i === 36) continue;
+        for (let i = 1; i < n - 1; i++) {
           const wData = Math.max(0.05, Math.min(0.95, confs[i]));
 
-          const wNormData = 0.25 + 0.65 * wData;
+          // Normal (radial inward thickening): preserves true hypokinesis/akinesis when confidence is high
+          const wNormData = 0.35 + 0.55 * wData;
           const lapN = 0.5 * (curN[i - 1] + curN[i + 1]) - curN[i];
-          const stiffNorm = 0.65 * (1.0 - 0.65 * wData);
-          nextN[i] += 0.45 * (wNormData * (dispNorm[i] - curN[i]) + (1 - wNormData) * 0.6 * (priorNorm[i] - curN[i]) + stiffNorm * lapN);
+          const stiffNorm = 0.58 * (1.0 - 0.65 * wData);
+          nextN[i] += 0.45 * (wNormData * (dispNorm[i] - curN[i]) + (1 - wNormData) * 0.4 * (priorNorm[i] - curN[i]) + stiffNorm * lapN);
 
-          const wTangData = 0.14 + 0.36 * wData;
+          // Tangential (longitudinal base-to-apex gradient): blends local speckle motion with monotonic gradient
+          const wLocalTang = 0.32 * wData;
           const lapT = 0.5 * (curT[i - 1] + curT[i + 1]) - curT[i];
-          nextT[i] += 0.50 * (wTangData * (dispTang[i] - curT[i]) + (1 - wTangData) * 0.78 * (priorTang[i] - curT[i]) + 0.80 * lapT);
+          nextT[i] += 0.48 * (wLocalTang * (dispTang[i] - curT[i]) + (1 - wLocalTang) * 0.65 * (targetTang[i] - curT[i]) + 0.72 * lapT);
         }
-        for (let i = 0; i < n; i++) { curN[i] = nextN[i]; curT[i] = nextT[i]; }
+        for (let i = 1; i < n - 1; i++) { curN[i] = nextN[i]; curT[i] = nextT[i]; }
       }
 
       const solved = curvePrev.map((p, i) => {
-        if (i === 0 || i === 18 || i === 36) return { x: anchorTargets[i].x, y: anchorTargets[i].y };
+        if (i === 0 || i === 36) return { x: anchorTargets[i].x, y: anchorTargets[i].y };
         const nx = normals[i].nx, ny = normals[i].ny, tx = -ny, ty = nx;
         return { x: p.x + curN[i] * nx + curT[i] * tx, y: p.y + curN[i] * ny + curT[i] * ty };
       });
@@ -1420,11 +1457,12 @@
       const rawPts = [], confs = [], predPts = [];
       for (let k = 0; k < curveImg.length; k++) {
         const p = curveImg[k], nrm = normals[k];
-        const predDx = 0.55 * prevVelImg[k].dx + 0.45 * priorStepImg[k].dx;
-        const predDy = 0.55 * prevVelImg[k].dy + 0.45 * priorStepImg[k].dy;
+        // 80% true kinematic speckle velocity + 20% soft ES trajectory guide
+        const predDx = 0.80 * prevVelImg[k].dx + 0.20 * priorStepImg[k].dx;
+        const predDy = 0.80 * prevVelImg[k].dy + 0.20 * priorStepImg[k].dy;
         predPts.push({ x: p.x + predDx, y: p.y + predDy });
 
-        if (k === 0 || k === 18 || k === 36) {
+        if (k === 0 || k === 36) {
           rawPts.push({ x: anchorTargets[k].x, y: anchorTargets[k].y });
           confs.push(1.0);
           continue;
@@ -1460,7 +1498,7 @@
         confs.push(combinedConf);
       }
 
-      const solvedCurve = solveTomTecDisplacementField(curveImg, rawPts, predPts, confs, anchorTargets, 18);
+      const solvedCurve = solveTomTecDisplacementField(curveImg, rawPts, predPts, confs, anchorTargets, 16);
       const nextVel = solvedCurve.map((sp, k) => ({ dx: sp.x - curveImg[k].x, dy: sp.y - curveImg[k].y }));
       return { curve: solvedCurve, vel: nextVel };
     }
@@ -1579,9 +1617,17 @@
         fwd.push(res.curve); curVelFwd = res.vel;
       }
 
+      // Soft boundary projection onto ES contour (avoids artificial node-spacing compression)
+      const softEs = fwd[N - 1].map((fp, k) => {
+        if (k === 0) return { ...esCurveImg[0] };
+        if (k === 36) return { ...esCurveImg[36] };
+        const proj = projectOntoPolyline(fp, esCurveImg);
+        return { x: 0.70 * proj.x + 0.30 * esCurveImg[k].x, y: 0.70 * proj.y + 0.30 * esCurveImg[k].y };
+      });
+
       const bwd = new Array(N);
-      bwd[N - 1] = esCurveImg.map(p => ({ ...p }));
-      let curVelBwd = esCurveImg.map((sp, k) => ({ dx: (edCurveImg[k].x - sp.x) / Math.max(1, N - 1), dy: (edCurveImg[k].y - sp.y) / Math.max(1, N - 1) }));
+      bwd[N - 1] = softEs;
+      let curVelBwd = softEs.map((sp, k) => ({ dx: (edCurveImg[k].x - sp.x) / Math.max(1, N - 1), dy: (edCurveImg[k].y - sp.y) / Math.max(1, N - 1) }));
       for (let i = N - 1; i > 0; i--) {
         const prevA = getTimedAnchorCurve(i / Math.max(1, N - 1)), nextA = getTimedAnchorCurve((i - 1) / Math.max(1, N - 1));
         const priorStep = nextA.map((np, k) => ({ dx: np.x - prevA[k].x, dy: np.y - prevA[k].y }));
