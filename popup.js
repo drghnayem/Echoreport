@@ -37,7 +37,6 @@
     return;
   }
 
-  // Direct execution (content script, bookmarklet, or DevTools console)
   toggleEchoHUD();
 
   function toggleEchoHUD() {
@@ -247,7 +246,7 @@
 
           <!-- Single-Parameter Focus Selector (Move Mode Only) -->
           <div id="adjustFocusBar" class="em-card" style="display:none;border-color:rgba(255,159,10,0.45);">
-            <div class="em-card-label" style="color:#ffd60a;">Select Contour to Adjust</div>
+            <div class="em-card-label" style="color:#ffd60a;">Select Contour (Live Recalculation)</div>
             <div id="adjustFocusChips" class="em-chips"></div>
           </div>
 
@@ -328,7 +327,7 @@
           <div id="tab-strain" class="em-tab-pane">
             <div class="em-card">
               <div class="em-card-label">
-                <span>LV Longitudinal Strain (Endo)</span>
+                <span>LV Longitudinal Strain (3-Click or Trace)</span>
                 <div style="display:flex;align-items:center;gap:4px;">
                   <span style="text-transform:none;font-weight:500;">ROI</span>
                   <select id="strainThickSelect" class="em-select">
@@ -709,7 +708,7 @@
       redrawCanvas();
     }
 
-    function startStrainLoop(viewKey, frameList, framesScreen, thickScreenPx, vp) {
+    function startStrainLoop(viewKey, frameList, framesScreen, thickScreenPx, vp, esIdxInLoop) {
       clickOsimisPause();
       stopStrainLoop();
       if (!frameList || frameList.length === 0 || !framesScreen || framesScreen.length === 0) return;
@@ -718,6 +717,7 @@
       activeLoopState = {
         viewKey, frameList, framesScreen,
         segCurves: v ? v.segCurves : null,
+        esIdxInLoop: esIdxInLoop || Math.max(1, frameList.length - 1),
         thickScreenPx, idx: 0, vp
       };
       stopStrainLoopBtn.style.display = 'block';
@@ -725,9 +725,13 @@
 
       activeLoopTimer = setInterval(() => {
         if (!activeLoopState || !document.getElementById('echomeasure-hud-root')) { stopStrainLoop(); return; }
-        const { frameList: fList, framesScreen: fPts, segCurves, thickScreenPx: tPx, vp: viewport } = activeLoopState;
+        const { frameList: fList, framesScreen: fPts, segCurves, esIdxInLoop: esIdx, thickScreenPx: tPx, vp: viewport } = activeLoopState;
         const curIdx = activeLoopState.idx;
-        const progress = curIdx / Math.max(1, fList.length - 1);
+        // Systolic thickening phase (0 -> esIdx) then diastolic relaxation back to 0
+        const progress = curIdx <= esIdx
+          ? (curIdx / Math.max(1, esIdx))
+          : Math.max(0, 1 - ((curIdx - esIdx) / Math.max(1, fList.length - 1 - esIdx)));
+
         if (viewport && typeof viewport.setImageIdIndex === 'function') {
           viewport.setImageIdIndex(fList[curIdx]);
         }
@@ -735,13 +739,13 @@
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         drawTomTecStrainBandOnCtx(ctx, fPts[curIdx], tPx, progress, frameSegStrains, false);
         activeLoopState.idx = (curIdx + 1) % fList.length;
-      }, 48);
+      }, 45);
     }
 
     stopStrainLoopBtn.onclick = (e) => {
       e.stopPropagation();
       stopStrainLoop();
-      st("Cine loop stopped. Use <strong>Move Dots</strong> to adjust ED/ES or open the <strong>Bull's-Eye</strong>.");
+      st("Cine loop stopped. Use <strong>Move Dots</strong> for live curve adjustment or open the <strong>Bull's-Eye</strong>.");
     };
 
     function isOpenStrainMode(m) { return /^strain_(4c|2c|3c)_(ed|es)$/.test(m); }
@@ -808,7 +812,8 @@
       return {
         viewKey, title, segNames, edFrame: null, esFrame: null,
         edPtsScreen: null, esPtsScreen: null, edScaleCmPerPx: null, esScaleCmPerPx: null,
-        trackedFramesScreen: null, segPeakStrains: null, segCurves: null, glsPeak: null, glsCurve: null, thickMm: 3.0
+        trackedFramesScreen: null, frameList: null, esIdxInLoop: null,
+        segPeakStrains: null, segCurves: null, glsPeak: null, glsCurve: null, thickMm: 3.0
       };
     }
 
@@ -1120,7 +1125,7 @@
             if (ctxObj && typeof ctxObj.vp.setImageIdIndex === 'function') ctxObj.vp.setImageIdIndex(stShape.frameIndex);
           }
           applyFocusVisibility(); renderFocusSelector();
-          st(`Adjusting <strong>${label}</strong>. Drag any handle, then click <strong>Track</strong>.`);
+          st(`Adjusting <strong>${label}</strong> — drag handles for instant live GLS update.`);
         };
         adjustFocusChips.appendChild(btn);
       });
@@ -1133,7 +1138,7 @@
     }
 
     // =========================================================================
-    // 3. CATMULL-ROM SPLINE, APICAL ZERO-SLIDE & MONOTONIC VELOCITY TRACKER
+    // 3. 3-CLICK ANATOMICAL LV TEMPLATE, 3-LAYER 2D TRANSMURAL MESH & FULL R-R
     // =========================================================================
 
     function catmullRomSpline(points, subdivisions = 14) {
@@ -1210,8 +1215,43 @@
       return bestPt;
     }
 
+    // TomTec 3-Click Anatomical LV Bullet/Parabolic Arch Generator:
+    // Click 1 = Left Annulus, Click 2 = Right Annulus, Click 3 = LV Apex
+    function generateThreeClickLvArch(pAnn1, pAnn2, pApex) {
+      const midBase = { x: (pAnn1.x + pAnn2.x) / 2, y: (pAnn1.y + pAnn2.y) / 2 };
+      const axX = pApex.x - midBase.x, axY = pApex.y - midBase.y; // Base -> Apex vector
+      const rad1X = pAnn1.x - midBase.x, rad1Y = pAnn1.y - midBase.y;
+      const rad2X = pAnn2.x - midBase.x, rad2Y = pAnn2.y - midBase.y;
+
+      const wall1 = [];
+      const wall2 = [];
+      for (let i = 0; i <= 18; i++) {
+        const t = i / 18; // 0 at annulus -> 1 at apex
+        const longFrac = Math.sin((Math.PI / 2) * t);
+        const radFrac = Math.pow(Math.cos((Math.PI / 2) * t), 0.62);
+        wall1.push({
+          x: midBase.x + axX * longFrac + rad1X * radFrac,
+          y: midBase.y + axY * longFrac + rad1Y * radFrac
+        });
+        const u = 1 - t; // 0 at apex -> 1 at right annulus
+        const longFrac2 = Math.sin((Math.PI / 2) * u);
+        const radFrac2 = Math.pow(Math.cos((Math.PI / 2) * u), 0.62);
+        wall2.push({
+          x: midBase.x + axX * longFrac2 + rad2X * radFrac2,
+          y: midBase.y + axY * longFrac2 + rad2Y * radFrac2
+        });
+      }
+      return [...resamplePolylineUniform(wall1, 19), ...resamplePolylineUniform(wall2, 19).slice(1)];
+    }
+
     function buildAnatomicalEndoCurve(rawClicks) {
-      if (!rawClicks || rawClicks.length < 3) return resamplePolylineUniform(catmullRomSpline(rawClicks, 12), 37);
+      if (!rawClicks || rawClicks.length < 2) return rawClicks ? rawClicks.map(p => ({ ...p })) : [];
+      if (rawClicks.length === 2) return resamplePolylineUniform(catmullRomSpline(rawClicks, 12), 37);
+      // TomTec 3-Click Landmark Mode: 1. Left Annulus, 2. Right Annulus, 3. Apex
+      if (rawClicks.length === 3) {
+        return generateThreeClickLvArch(rawClicks[0], rawClicks[1], rawClicks[2]);
+      }
+
       const dense = catmullRomSpline(rawClicks, 14);
       const cum = [0];
       for (let i = 1; i < dense.length; i++) {
@@ -1271,7 +1311,7 @@
 
     function applySmoothStrainDrag(curve, centerIdx, newScreenPt) {
       const dx = newScreenPt.x - curve[centerIdx].x, dy = newScreenPt.y - curve[centerIdx].y;
-      const sigma = 3.0;
+      const sigma = 3.2;
       for (let i = 0; i < curve.length; i++) {
         const dist = Math.abs(i - centerIdx);
         const w = Math.exp(-(dist * dist) / (2 * sigma * sigma));
@@ -1373,11 +1413,6 @@
       return { dx: normal.nx * bestShift * edgeConf, dy: normal.ny * bestShift * edgeConf };
     }
 
-    // Biomechanical Solver with Apical Cap Zero-Slide Symmetry:
-    // - Mitral annular hinge points (0 and 36) are anchored to user trace
-    // - Apex (node 18) moves freely along the radial/longitudinal axis (breathing naturally with the heart),
-    //   while its tangential lateral slide across the apical cap is anchored to priorTang[18] with reinforced
-    //   apical cap damping (nodes 15..21), eliminating asymmetric +/- apical splits
     function solveTomTecDisplacementField(curvePrev, rawPts, predPts, confs, anchorTargets, iterations = 16) {
       const n = curvePrev.length;
       const normals = getOutwardNormals(curvePrev);
@@ -1393,7 +1428,6 @@
         priorNorm[i] = pdx * nx + pdy * ny; priorTang[i] = pdx * tx + pdy * ty;
       }
 
-      // Lock mitral annular hinge points (0 and 36)
       [0, 36].forEach(idx => {
         const nx = normals[idx].nx, ny = normals[idx].ny, tx = -ny, ty = nx;
         const adx = anchorTargets[idx].x - curvePrev[idx].x, ady = anchorTargets[idx].y - curvePrev[idx].y;
@@ -1401,7 +1435,6 @@
         priorNorm[idx] = dispNorm[idx]; priorTang[idx] = dispTang[idx];
       });
 
-      // Zero-slide tangential anchor at the true apex (node 18) while keeping normal excursion free
       const apexZeroSlideTang = priorTang[18];
       dispTang[18] = apexZeroSlideTang;
 
@@ -1425,13 +1458,11 @@
         for (let i = 1; i < n - 1; i++) {
           const wData = Math.max(0.05, Math.min(0.95, confs[i]));
 
-          // Normal (radial inward thickening): free across apex & walls, adaptive to speckle confidence
           const wNormData = 0.35 + 0.55 * wData;
           const lapN = 0.5 * (curN[i - 1] + curN[i + 1]) - curN[i];
           const stiffNorm = 0.58 * (1.0 - 0.65 * wData);
           nextN[i] += 0.45 * (wNormData * (dispNorm[i] - curN[i]) + (1 - wNormData) * 0.4 * (priorNorm[i] - curN[i]) + stiffNorm * lapN);
 
-          // Tangential (longitudinal shortening): reinforced zero-slide damping across apical cap (nodes 15..21)
           const apexDist = Math.abs(i - 18);
           const apicalCapDamp = apexDist <= 3 ? (1.0 - (4 - apexDist) * 0.22) : 1.0;
           const wLocalTang = 0.32 * wData * apicalCapDamp;
@@ -1451,10 +1482,12 @@
       return regularizeNormalsOnly(solved, 2);
     }
 
+    // 3-Layer 2D Transmural Myocardial Mesh Tracker (Subendocardial + Mid-Myocardial + Subepicardial)
     function trackMaterialFrameImg(grayPrev, grayNext, cols, rows, curveImg, prevVelImg, priorStepImg, anchorTargets, pxPerMm) {
       const normals = getOutwardNormals(curveImg);
-      const offsetSubEndo = Math.max(2.0, 1.5 * pxPerMm);
-      const offsetMidMyo = Math.max(4.5, 3.2 * pxPerMm);
+      const offsetSubEndo = Math.max(1.5, 1.0 * pxPerMm);
+      const offsetMidMyo  = Math.max(3.5, 2.5 * pxPerMm);
+      const offsetSubEpi  = Math.max(5.5, 4.2 * pxPerMm);
       const halfWin = Math.max(10, Math.round(3.0 * pxPerMm));
 
       const rawPts = [], confs = [], predPts = [];
@@ -1470,20 +1503,24 @@
           continue;
         }
 
-        const c1x = Math.round(p.x + nrm.nx * offsetSubEndo), c1y = Math.round(p.y + nrm.ny * offsetSubEndo);
-        const coarse1 = znccMatch2D(grayPrev, grayNext, cols, rows, c1x, c1y, halfWin, 4, 2, predDx, predDy);
-        const fine1 = znccMatch2D(grayPrev, grayNext, cols, rows, c1x, c1y, halfWin, 2, 1, coarse1.dx, coarse1.dy);
+        const sampleLayer = (offset) => {
+          const cx = Math.round(p.x + nrm.nx * offset), cy = Math.round(p.y + nrm.ny * offset);
+          const coarse = znccMatch2D(grayPrev, grayNext, cols, rows, cx, cy, halfWin, 4, 2, predDx, predDy);
+          return znccMatch2D(grayPrev, grayNext, cols, rows, cx, cy, halfWin, 2, 1, coarse.dx, coarse.dy);
+        };
 
-        const c2x = Math.round(p.x + nrm.nx * offsetMidMyo), c2y = Math.round(p.y + nrm.ny * offsetMidMyo);
-        const coarse2 = znccMatch2D(grayPrev, grayNext, cols, rows, c2x, c2y, halfWin, 4, 2, predDx, predDy);
-        const fine2 = znccMatch2D(grayPrev, grayNext, cols, rows, c2x, c2y, halfWin, 2, 1, coarse2.dx, coarse2.dy);
+        const m1 = sampleLayer(offsetSubEndo);
+        const m2 = sampleLayer(offsetMidMyo);
+        const m3 = sampleLayer(offsetSubEpi);
 
-        const wSum = fine1.conf + fine2.conf;
+        // Weight mid-myocardium highest (1.3x) to anchor muscular inertia, balanced by subendo (1.0x) and subepi (0.85x)
+        const w1 = m1.conf * 1.0, w2 = m2.conf * 1.3, w3 = m3.conf * 0.85;
+        const wSum = w1 + w2 + w3;
         let matchDx = predDx, matchDy = predDy, combinedConf = 0.05;
-        if (wSum > 0.08) {
-          matchDx = (fine1.dx * fine1.conf + fine2.dx * fine2.conf) / wSum;
-          matchDy = (fine1.dy * fine1.conf + fine2.dy * fine2.conf) / wSum;
-          combinedConf = Math.max(fine1.conf, fine2.conf) * 0.7 + (wSum / 2) * 0.3;
+        if (wSum > 0.12) {
+          matchDx = (m1.dx * w1 + m2.dx * w2 + m3.dx * w3) / wSum;
+          matchDy = (m1.dy * w1 + m2.dy * w2 + m3.dy * w3) / wSum;
+          combinedConf = Math.min(1.0, Math.max(m1.conf, m2.conf, m3.conf) * 0.65 + (wSum / 3.15) * 0.35);
         }
 
         const resX = matchDx - predDx, resY = matchDy - predDy, resMag = Math.hypot(resX, resY);
@@ -1554,6 +1591,79 @@
       redrawCanvas(); st(`Cleared ${v.title} strain.`);
     }
 
+    // Live Instant Recalculation when dragging ED or ES handles in Move Dots mode
+    function liveRecomputeStrainFromCurves(viewKey) {
+      const v = strainStore[viewKey];
+      if (!v || !v.edPtsScreen || !v.esPtsScreen || !v.trackedFramesScreen || v.trackedFramesScreen.length < 2) return;
+
+      const N = v.trackedFramesScreen.length;
+      const esIdx = v.esIdxInLoop != null ? v.esIdxInLoop : (N - 1);
+      const oldEd = v.trackedFramesScreen[0];
+      const oldEs = v.trackedFramesScreen[esIdx];
+      const newEd = v.edPtsScreen;
+      const newEs = v.esPtsScreen;
+
+      const deltaEd = newEd.map((p, k) => ({ x: p.x - oldEd[k].x, y: p.y - oldEd[k].y }));
+      const deltaEs = newEs.map((p, k) => ({ x: p.x - oldEs[k].x, y: p.y - oldEs[k].y }));
+
+      for (let i = 0; i < N; i++) {
+        let wEs, wEd;
+        if (i <= esIdx) {
+          const t = i / Math.max(1, esIdx);
+          wEs = 0.5 * (1 - Math.cos(Math.PI * t));
+          wEd = 1 - wEs;
+        } else {
+          const t = (i - esIdx) / Math.max(1, N - 1 - esIdx);
+          wEd = 0.5 * (1 - Math.cos(Math.PI * t));
+          wEs = 1 - wEd;
+        }
+        v.trackedFramesScreen[i] = v.trackedFramesScreen[i].map((p, k) => ({
+          x: p.x + wEd * deltaEd[k].x + wEs * deltaEs[k].x,
+          y: p.y + wEd * deltaEd[k].y + wEs * deltaEs[k].y
+        }));
+      }
+
+      const segLenEd = new Array(6).fill(0);
+      for (let s = 0; s < 6; s++) {
+        for (let k = s * 6; k < (s + 1) * 6; k++) segLenEd[s] += Math.hypot(newEd[k + 1].x - newEd[k].x, newEd[k + 1].y - newEd[k].y);
+      }
+      const totalEd = segLenEd.reduce((a, b) => a + b, 0) || 1;
+
+      const segCurves = Array.from({ length: 6 }, () => []);
+      const glsCurve = [];
+      for (let i = 0; i < N; i++) {
+        let totLen = 0;
+        for (let s = 0; s < 6; s++) {
+          let len = 0;
+          for (let k = s * 6; k < (s + 1) * 6; k++) len += Math.hypot(v.trackedFramesScreen[i][k + 1].x - v.trackedFramesScreen[i][k].x, v.trackedFramesScreen[i][k + 1].y - v.trackedFramesScreen[i][k].y);
+          totLen += len;
+          segCurves[s].push(((len - segLenEd[s]) / (segLenEd[s] || 1)) * 100);
+        }
+        glsCurve.push(((totLen - totalEd) / totalEd) * 100);
+      }
+
+      const segEs = segCurves.map(arr => arr[esIdx]);
+      const esGls = glsCurve[esIdx];
+      v.segPeakStrains = segEs; v.segCurves = segCurves; v.glsPeak = esGls; v.glsCurve = glsCurve;
+
+      const trShape = drawnShapes.find(s => s.tag === `strain${viewKey}_tracked`);
+      if (trShape) {
+        trShape.pts = v.trackedFramesScreen[esIdx].map(p => ({ ...p }));
+        trShape.segStrains = segEs;
+      }
+
+      updateStrainLabels(viewKey);
+      const segSummaryHtml = v.segNames.map((nm, idx) => `• ${nm}: <strong>${segEs[idx].toFixed(1)}%</strong>`).join('<br>');
+      const globalSummary = computeGlobalStrainSummary();
+      const html = `<strong style="color:#ff375f;">${v.title} GLS: ${esGls.toFixed(1)}%</strong> (Live)<br>${segSummaryHtml}${globalSummary.htmlLine}`;
+      upsertMeasItem({
+        id: `strain_${viewKey}`, kind: 'strain', tag: viewKey,
+        label: `${v.title} ${esGls.toFixed(1)}%`, color: '#ff375f',
+        summaryHtml: html, plainText: `${v.title} GLS: ${esGls.toFixed(1)}%`
+      });
+      st(html);
+    }
+
     async function runStrainTrackingForView(viewKey) {
       stopStrainLoop();
       const v = strainStore[viewKey];
@@ -1583,14 +1693,8 @@
 
       st(`Tracking <strong>${v.title}</strong> across frames ${edF + 1} → ${esF + 1}...`);
 
-      const step = esF > edF ? 1 : -1;
-      const frameList = [];
-      for (let f = edF; step > 0 ? f <= esF : f >= esF; f += step) frameList.push(f);
-      const N = frameList.length;
-
-      const grays = [];
-      for (const f of frameList) {
-        const img = await cs.imageLoader.loadAndCacheImage(imgIds[f]);
+      const loadGrayFrame = async (fIdx) => {
+        const img = await cs.imageLoader.loadAndCacheImage(imgIds[fIdx]);
         const rgb = img.getPixelData();
         const strideBytes = Math.max(1, Math.round(rgb.length / (cols * rows)));
         const gray = new Float32Array(cols * rows);
@@ -1599,59 +1703,129 @@
         } else {
           for (let i = 0; i < gray.length; i++) gray[i] = rgb[i];
         }
-        grays.push(gray);
-      }
+        return gray;
+      };
+
+      const step = esF > edF ? 1 : -1;
+      const sysFrames = [];
+      for (let f = edF; step > 0 ? f <= esF : f >= esF; f += step) sysFrames.push(f);
+      const Nsys = sysFrames.length;
+
+      const sysGrays = [];
+      for (const f of sysFrames) sysGrays.push(await loadGrayFrame(f));
 
       const edCurveImg = v.edPtsScreen.map(p => screenToImg(p.x, p.y));
       const esCurveImg = v.esPtsScreen.map(p => screenToImg(p.x, p.y));
 
-      function getTimedAnchorCurve(tNorm) {
+      function getTimedAnchorCurve(tNorm, startC, endC) {
         const ease = 0.5 * (1 - Math.cos(Math.PI * tNorm));
-        return edCurveImg.map((ep, k) => ({ x: ep.x + (esCurveImg[k].x - ep.x) * ease, y: ep.y + (esCurveImg[k].y - ep.y) * ease }));
+        return startC.map((ep, k) => ({ x: ep.x + (endC[k].x - ep.x) * ease, y: ep.y + (endC[k].y - ep.y) * ease }));
       }
 
+      // Forward systolic pass (ED -> ES)
       const fwd = [edCurveImg.map(p => ({ ...p }))];
-      let curVelFwd = edCurveImg.map((ep, k) => ({ dx: (esCurveImg[k].x - ep.x) / Math.max(1, N - 1), dy: (esCurveImg[k].y - ep.y) / Math.max(1, N - 1) }));
-      for (let i = 0; i < N - 1; i++) {
-        const prevA = getTimedAnchorCurve(i / Math.max(1, N - 1)), nextA = getTimedAnchorCurve((i + 1) / Math.max(1, N - 1));
+      let curVelFwd = edCurveImg.map((ep, k) => ({ dx: (esCurveImg[k].x - ep.x) / Math.max(1, Nsys - 1), dy: (esCurveImg[k].y - ep.y) / Math.max(1, Nsys - 1) }));
+      for (let i = 0; i < Nsys - 1; i++) {
+        const prevA = getTimedAnchorCurve(i / Math.max(1, Nsys - 1), edCurveImg, esCurveImg);
+        const nextA = getTimedAnchorCurve((i + 1) / Math.max(1, Nsys - 1), edCurveImg, esCurveImg);
         const priorStep = nextA.map((np, k) => ({ dx: np.x - prevA[k].x, dy: np.y - prevA[k].y }));
-        const res = trackMaterialFrameImg(grays[i], grays[i + 1], cols, rows, fwd[i], curVelFwd, priorStep, nextA, pxPerMm);
+        const res = trackMaterialFrameImg(sysGrays[i], sysGrays[i + 1], cols, rows, fwd[i], curVelFwd, priorStep, nextA, pxPerMm);
         fwd.push(res.curve); curVelFwd = res.vel;
       }
 
-      const softEs = fwd[N - 1].map((fp, k) => {
+      const softEs = fwd[Nsys - 1].map((fp, k) => {
         if (k === 0) return { ...esCurveImg[0] };
         if (k === 36) return { ...esCurveImg[36] };
         const proj = projectOntoPolyline(fp, esCurveImg);
         return { x: 0.70 * proj.x + 0.30 * esCurveImg[k].x, y: 0.70 * proj.y + 0.30 * esCurveImg[k].y };
       });
 
-      const bwd = new Array(N);
-      bwd[N - 1] = softEs;
-      let curVelBwd = softEs.map((sp, k) => ({ dx: (edCurveImg[k].x - sp.x) / Math.max(1, N - 1), dy: (edCurveImg[k].y - sp.y) / Math.max(1, N - 1) }));
-      for (let i = N - 1; i > 0; i--) {
-        const prevA = getTimedAnchorCurve(i / Math.max(1, N - 1)), nextA = getTimedAnchorCurve((i - 1) / Math.max(1, N - 1));
+      // Backward systolic pass (ES -> ED)
+      const bwd = new Array(Nsys);
+      bwd[Nsys - 1] = softEs;
+      let curVelBwd = softEs.map((sp, k) => ({ dx: (edCurveImg[k].x - sp.x) / Math.max(1, Nsys - 1), dy: (edCurveImg[k].y - sp.y) / Math.max(1, Nsys - 1) }));
+      for (let i = Nsys - 1; i > 0; i--) {
+        const prevA = getTimedAnchorCurve(i / Math.max(1, Nsys - 1), edCurveImg, esCurveImg);
+        const nextA = getTimedAnchorCurve((i - 1) / Math.max(1, Nsys - 1), edCurveImg, esCurveImg);
         const priorStep = nextA.map((np, k) => ({ dx: np.x - prevA[k].x, dy: np.y - prevA[k].y }));
-        const res = trackMaterialFrameImg(grays[i], grays[i - 1], cols, rows, bwd[i], curVelBwd, priorStep, nextA, pxPerMm);
+        const res = trackMaterialFrameImg(sysGrays[i], sysGrays[i - 1], cols, rows, bwd[i], curVelBwd, priorStep, nextA, pxPerMm);
         bwd[i - 1] = res.curve; curVelBwd = res.vel;
       }
 
-      const trackedImg = [];
-      for (let i = 0; i < N; i++) {
-        const alpha = 0.5 * (1 - Math.cos(Math.PI * (i / Math.max(1, N - 1))));
-        trackedImg.push(fwd[i].map((fp, k) => ({ x: (1 - alpha) * fp.x + alpha * bwd[i][k].x, y: (1 - alpha) * fp.y + alpha * bwd[i][k].y })));
+      const sysTrackedImg = [];
+      for (let i = 0; i < Nsys; i++) {
+        const alpha = 0.5 * (1 - Math.cos(Math.PI * (i / Math.max(1, Nsys - 1))));
+        sysTrackedImg.push(fwd[i].map((fp, k) => ({ x: (1 - alpha) * fp.x + alpha * bwd[i][k].x, y: (1 - alpha) * fp.y + alpha * bwd[i][k].y })));
       }
 
+      // Full R-R Diastolic Extension (ES -> next ED) with Probe-Drift Gate
+      let fullFrames = [...sysFrames];
+      let fullTrackedImg = [...sysTrackedImg];
+      const esIdxInLoop = Nsys - 1;
+
+      if (step > 0 && esF + Math.max(6, Math.round(Nsys * 0.8)) < imgIds.length) {
+        const maxDiaEnd = Math.min(imgIds.length - 1, esF + Math.round(Nsys * 1.4));
+        const candStart = Math.min(maxDiaEnd, esF + Math.max(5, Math.round(Nsys * 0.7)));
+        let bestNextEd = null, bestErr = Infinity;
+        for (let f = candStart; f <= maxDiaEnd; f++) {
+          const gCand = await loadGrayFrame(f);
+          let err = 0, cnt = 0;
+          for (let i = 0; i < sysGrays[0].length; i += 32) { err += Math.abs(gCand[i] - sysGrays[0][i]); cnt++; }
+          const meanDiff = err / Math.max(1, cnt);
+          if (meanDiff < bestErr) { bestErr = meanDiff; bestNextEd = f; }
+        }
+
+        // Only extend through diastole when beat stability passes probe-drift check (meanDiff < 18)
+        if (bestNextEd !== null && bestNextEd > esF + 3 && bestErr < 18.0) {
+          const diaFrames = [];
+          for (let f = esF; f <= bestNextEd; f++) diaFrames.push(f);
+          const Ndia = diaFrames.length;
+          const diaGrays = [sysGrays[Nsys - 1]];
+          for (let d = 1; d < Ndia; d++) diaGrays.push(await loadGrayFrame(diaFrames[d]));
+
+          const diaFwd = [softEs.map(p => ({ ...p }))];
+          let velDiaF = softEs.map((sp, k) => ({ dx: (edCurveImg[k].x - sp.x) / Math.max(1, Ndia - 1), dy: (edCurveImg[k].y - sp.y) / Math.max(1, Ndia - 1) }));
+          for (let i = 0; i < Ndia - 1; i++) {
+            const prevA = getTimedAnchorCurve(i / Math.max(1, Ndia - 1), softEs, edCurveImg);
+            const nextA = getTimedAnchorCurve((i + 1) / Math.max(1, Ndia - 1), softEs, edCurveImg);
+            const priorStep = nextA.map((np, k) => ({ dx: np.x - prevA[k].x, dy: np.y - prevA[k].y }));
+            const res = trackMaterialFrameImg(diaGrays[i], diaGrays[i + 1], cols, rows, diaFwd[i], velDiaF, priorStep, nextA, pxPerMm);
+            diaFwd.push(res.curve); velDiaF = res.vel;
+          }
+
+          // Closure check: verify diastolic tracking returns cleanly near ED without drift
+          const closureDriftPx = (
+            Math.hypot(diaFwd[Ndia - 1][0].x - edCurveImg[0].x, diaFwd[Ndia - 1][0].y - edCurveImg[0].y) +
+            Math.hypot(diaFwd[Ndia - 1][36].x - edCurveImg[36].x, diaFwd[Ndia - 1][36].y - edCurveImg[36].y)
+          ) / 2;
+
+          if (closureDriftPx <= Math.max(14, 5.0 * pxPerMm)) {
+            for (let i = 1; i < Ndia; i++) {
+              const alpha = 0.5 * (1 - Math.cos(Math.PI * (i / Math.max(1, Ndia - 1))));
+              fullFrames.push(diaFrames[i]);
+              fullTrackedImg.push(diaFwd[i].map((dp, k) => ({
+                x: (1 - alpha) * dp.x + alpha * edCurveImg[k].x,
+                y: (1 - alpha) * dp.y + alpha * edCurveImg[k].y
+              })));
+            }
+          }
+        }
+      }
+
+      const Ntotal = fullTrackedImg.length;
       for (let pass = 0; pass < 2; pass++) {
-        for (let i = 1; i < N - 1; i++) {
-          trackedImg[i] = trackedImg[i].map((p, k) => ({
-            x: 0.25 * trackedImg[i - 1][k].x + 0.5 * p.x + 0.25 * trackedImg[i + 1][k].x,
-            y: 0.25 * trackedImg[i - 1][k].y + 0.5 * p.y + 0.25 * trackedImg[i + 1][k].y
+        for (let i = 1; i < Ntotal - 1; i++) {
+          if (i === esIdxInLoop) continue; // Preserve exact ES peak without temporal blunting
+          fullTrackedImg[i] = fullTrackedImg[i].map((p, k) => ({
+            x: 0.25 * fullTrackedImg[i - 1][k].x + 0.5 * p.x + 0.25 * fullTrackedImg[i + 1][k].x,
+            y: 0.25 * fullTrackedImg[i - 1][k].y + 0.5 * p.y + 0.25 * fullTrackedImg[i + 1][k].y
           }));
         }
       }
 
-      v.trackedFramesScreen = trackedImg.map(curve => curve.map(p => imgToScreen(p.x, p.y)));
+      v.frameList = fullFrames;
+      v.esIdxInLoop = esIdxInLoop;
+      v.trackedFramesScreen = fullTrackedImg.map(curve => curve.map(p => imgToScreen(p.x, p.y)));
 
       const segLenEd = new Array(6).fill(0);
       for (let s = 0; s < 6; s++) {
@@ -1661,31 +1835,32 @@
 
       const segCurves = Array.from({ length: 6 }, () => [0]);
       const glsCurve = [0];
-      for (let i = 1; i < N; i++) {
+      for (let i = 1; i < Ntotal; i++) {
         let totLen = 0;
         for (let s = 0; s < 6; s++) {
           let len = 0;
-          for (let k = s * 6; k < (s + 1) * 6; k++) len += Math.hypot(trackedImg[i][k + 1].x - trackedImg[i][k].x, trackedImg[i][k + 1].y - trackedImg[i][k].y);
+          for (let k = s * 6; k < (s + 1) * 6; k++) len += Math.hypot(fullTrackedImg[i][k + 1].x - fullTrackedImg[i][k].x, fullTrackedImg[i][k + 1].y - fullTrackedImg[i][k].y);
           totLen += len;
           segCurves[s].push(((len - segLenEd[s]) / segLenEd[s]) * 100);
         }
         glsCurve.push(((totLen - totalEd) / totalEd) * 100);
       }
 
-      const segEs = segCurves.map(arr => arr[arr.length - 1]);
-      const esGls = glsCurve[glsCurve.length - 1];
+      const segEs = segCurves.map(arr => arr[esIdxInLoop]);
+      const esGls = glsCurve[esIdxInLoop];
       v.segPeakStrains = segEs; v.segCurves = segCurves; v.glsPeak = esGls; v.glsCurve = glsCurve;
 
       drawnShapes = drawnShapes.filter(s => s.tag !== `strain${viewKey}_tracked`);
       drawnShapes.push({
         type: 'strain_band', subType: 'strain_tracked', tag: `strain${viewKey}_tracked`, itemId: `strain_${viewKey}`,
-        thickMm, cmPerPixel: scale, visible: true, pts: v.trackedFramesScreen[N - 1].map(p => ({ ...p })),
+        thickMm, cmPerPixel: scale, visible: true, pts: v.trackedFramesScreen[esIdxInLoop].map(p => ({ ...p })),
         segStrains: segEs, progress: 1.0, color: '#30d158', fillColor: 'rgba(220, 38, 38, 0.30)'
       });
 
       updateStrainLabels(viewKey);
       syncStrainViewToSimpsonEF(viewKey);
 
+      const cycleTag = Ntotal > Nsys ? 'Full R-R' : 'ED→ES';
       const segSummaryHtml = v.segNames.map((nm, idx) => `• ${nm}: <strong>${segEs[idx].toFixed(1)}%</strong>`).join('<br>');
       const globalSummary = computeGlobalStrainSummary();
       const ef = computeEFMetrics();
@@ -1694,7 +1869,7 @@
       else if (viewKey === '4c' && ef.ef4Disk !== null) efLine = `<br>4C EF: <strong>${ef.ef4Disk.toFixed(1)}%</strong> (${volStore.edv4.volDisk.toFixed(0)}/${volStore.esv4.volDisk.toFixed(0)} mL)`;
       else if (viewKey === '2c' && ef.ef2Disk !== null) efLine = `<br>2C EF: <strong>${ef.ef2Disk.toFixed(1)}%</strong> (${volStore.edv2.volDisk.toFixed(0)}/${volStore.esv2.volDisk.toFixed(0)} mL)`;
 
-      const html = `<strong style="color:#ff375f;">${v.title} GLS: ${esGls.toFixed(1)}%</strong><br>${segSummaryHtml}${globalSummary.htmlLine}${efLine}`;
+      const html = `<strong style="color:#ff375f;">${v.title} GLS: ${esGls.toFixed(1)}%</strong> <span style="color:#8e8e93;">(${cycleTag})</span><br>${segSummaryHtml}${globalSummary.htmlLine}${efLine}`;
       upsertMeasItem({
         id: `strain_${viewKey}`, kind: 'strain', tag: viewKey,
         label: `${v.title} ${esGls.toFixed(1)}%`, color: '#ff375f',
@@ -1702,7 +1877,7 @@
       });
       st(html);
 
-      startStrainLoop(viewKey, frameList, v.trackedFramesScreen, thickScreenPx, vp);
+      startStrainLoop(viewKey, fullFrames, v.trackedFramesScreen, thickScreenPx, vp, esIdxInLoop);
     }
 
     function computeGlobalStrainSummary() {
@@ -1756,6 +1931,9 @@
       targetCtx.lineTo(last.x, last.y);
     }
 
+    // Pure TomTec-Style Clean Myocardial Contour (Zero "Fence" Crossbars or Beads):
+    // - Smooth continuous green-to-crimson transmural color shading with dynamic systolic wall thickening
+    // - Thin crisp outer epicardial outline + vivid bright-green inner endocardial contour
     function drawTomTecStrainBandOnCtx(targetCtx, innerScreenPts, baseThickPx, progress = 0, segStrains = null, showHandles = false, overrideStroke = null, overrideFill = null) {
       if (!innerScreenPts || innerScreenPts.length < 2) return;
       const normals = getOutwardNormals(innerScreenPts);
@@ -1780,7 +1958,7 @@
           traceSmoothBezierPath(targetCtx, innerScreenPts.slice(iStart, iEnd + 1), false, true);
           traceSmoothBezierPath(targetCtx, outerScreenPts.slice(iStart, iEnd + 1), true, false);
           targetCtx.closePath();
-          targetCtx.fillStyle = `rgba(${r},${g},${b},0.36)`;
+          targetCtx.fillStyle = `rgba(${r},${g},${b},0.34)`;
           targetCtx.fill();
         }
       } else {
@@ -1788,54 +1966,32 @@
         traceSmoothBezierPath(targetCtx, innerScreenPts, false, true);
         traceSmoothBezierPath(targetCtx, outerScreenPts, true, false);
         targetCtx.closePath();
-        targetCtx.fillStyle = overrideFill || 'rgba(100,210,255,0.22)';
+        targetCtx.fillStyle = overrideFill || 'rgba(48,209,88,0.20)';
         targetCtx.fill();
       }
 
+      // Subtle outer epicardial outline
       targetCtx.beginPath();
       traceSmoothBezierPath(targetCtx, outerScreenPts, false, true);
-      targetCtx.strokeStyle = overrideStroke || 'rgba(255, 69, 58, 0.82)';
-      targetCtx.lineWidth = 1.6;
+      targetCtx.strokeStyle = overrideStroke || 'rgba(255, 69, 58, 0.72)';
+      targetCtx.lineWidth = 1.25;
       targetCtx.stroke();
 
+      // Crisp inner bright-green endocardial line (TomTec Endo contour)
       targetCtx.beginPath();
       traceSmoothBezierPath(targetCtx, innerScreenPts, false, true);
       targetCtx.strokeStyle = overrideStroke || '#30d158';
-      targetCtx.lineWidth = 2.6;
+      targetCtx.lineWidth = 2.0;
       targetCtx.stroke();
-
-      if (innerScreenPts.length === 37) {
-        [0, 6, 12, 18, 24, 30, 36].forEach(idx => {
-          targetCtx.beginPath();
-          targetCtx.moveTo(innerScreenPts[idx].x, innerScreenPts[idx].y);
-          targetCtx.lineTo(outerScreenPts[idx].x, outerScreenPts[idx].y);
-          targetCtx.strokeStyle = (idx === 0 || idx === 36) ? '#ffd60a' : 'rgba(255,255,255,0.85)';
-          targetCtx.lineWidth = (idx === 0 || idx === 36) ? 2.0 : 1.3;
-          targetCtx.stroke();
-        });
-
-        if (!showHandles && Array.isArray(segStrains)) {
-          const segBeadColors = ['#30d158', '#34c759', '#ffd60a', '#ff9f0a', '#ff6961', '#ff453a'];
-          for (let k = 2; k < 36; k += 3) {
-            const sIdx = Math.min(5, Math.floor(k / 6));
-            const bx = innerScreenPts[k].x + normals[k].nx * (dynamicThickPx * 0.48);
-            const by = innerScreenPts[k].y + normals[k].ny * (dynamicThickPx * 0.48);
-            targetCtx.beginPath();
-            targetCtx.arc(bx, by, 2.3, 0, Math.PI * 2);
-            targetCtx.fillStyle = segBeadColors[sIdx];
-            targetCtx.fill();
-          }
-        }
-      }
 
       if (showHandles) {
         for (let i = 0; i < innerScreenPts.length; i += 3) {
           targetCtx.beginPath();
-          targetCtx.arc(innerScreenPts[i].x, innerScreenPts[i].y, 4.8, 0, Math.PI * 2);
+          targetCtx.arc(innerScreenPts[i].x, innerScreenPts[i].y, 4.6, 0, Math.PI * 2);
           targetCtx.fillStyle = (i === 0 || i === 18 || i === 36) ? '#ff375f' : '#ffd60a';
           targetCtx.fill();
           targetCtx.strokeStyle = '#111827';
-          targetCtx.lineWidth = 1.5;
+          targetCtx.lineWidth = 1.4;
           targetCtx.stroke();
         }
       }
@@ -1977,7 +2133,7 @@
         </div>
 
         <div style="background:rgba(0,0,0,0.35);border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:10px;margin-bottom:12px;">
-          <div style="font-size:11px;color:#aeaeb2;font-weight:600;margin-bottom:4px;">Segmental Strain Curves (Systolic %)</div>
+          <div style="font-size:11px;color:#aeaeb2;font-weight:600;margin-bottom:4px;">Segmental Strain Curves (Cardiac Cycle %)</div>
           <canvas id="strainCurvesCanvas" width="500" height="145" style="width:100%;height:145px;"></canvas>
         </div>
 
@@ -2006,7 +2162,7 @@
       const trackedViews = Object.values(strainStore).filter(v => Array.isArray(v.segCurves));
       if (trackedViews.length === 0) {
         cCtx.fillStyle = '#8e8e93'; cCtx.font = '11px -apple-system,sans-serif'; cCtx.textAlign = 'center';
-        cCtx.fillText('Trace ED & ES and click Track on A4C, A2C, or A3C', cCanvas.width / 2, cCanvas.height / 2);
+        cCtx.fillText('Click 3 landmarks (Left Annulus, Right Annulus, Apex) on ED & ES, then Track', cCanvas.width / 2, cCanvas.height / 2);
       } else {
         trackedViews.forEach(v => {
           v.segCurves.forEach((arr, sIdx) => {
@@ -2052,20 +2208,20 @@
         if (v.glsPeak !== null) {
           st(`<strong style="color:#ff375f;">${v.title} GLS: ${v.glsPeak.toFixed(1)}%</strong><br>` + v.segNames.map((nm, i) => `• ${nm}: <strong>${v.segPeakStrains[i].toFixed(1)}%</strong>`).join('<br>'));
         } else {
-          st(`<strong>${v.title}</strong>: Click <strong>ED</strong>, trace annulus → apex → annulus, repeat on <strong>ES</strong>, then click <strong>Track</strong>.`);
+          st(`<strong>${v.title}</strong>: Click <strong>ED</strong>, tap 3 landmarks (Left Annulus → Right Annulus → Apex), repeat on <strong>ES</strong>, then click <strong>Track</strong>.`);
         }
       };
       document.getElementById(`btnStrain${vk}Ed`).onclick = (e) => {
         e.stopPropagation(); clickOsimisPause(); stopStrainLoop();
         mode = `strain_${vk}_ed`;
         drawnShapes.forEach(s => { if (s.tag === `strain${vk}_es`) s.visible = false; });
-        setActiveButton(`btnStrain${vk}Ed`, `${strainStore[vk].title} ED: Click along endocardium (annulus → apex → annulus), then double-click or tap Finish.`);
+        setActiveButton(`btnStrain${vk}Ed`, `${strainStore[vk].title} ED: Click 1. Left Annulus → 2. Right Annulus → 3. Apex (auto-completes on 3rd click, or trace more & double-click).`);
       };
       document.getElementById(`btnStrain${vk}Es`).onclick = (e) => {
         e.stopPropagation(); clickOsimisPause(); stopStrainLoop();
         mode = `strain_${vk}_es`;
         drawnShapes.forEach(s => { if (s.tag === `strain${vk}_ed`) s.visible = false; });
-        setActiveButton(`btnStrain${vk}Es`, `${strainStore[vk].title} ES: Scroll to ES frame, trace endocardium, then double-click or tap Finish.`);
+        setActiveButton(`btnStrain${vk}Es`, `${strainStore[vk].title} ES: Scroll to ES frame, then click 1. Left Annulus → 2. Right Annulus → 3. Apex.`);
       };
       document.getElementById(`btnStrain${vk}Track`).onclick = (e) => { e.stopPropagation(); runStrainTrackingForView(vk); };
       document.getElementById(`btnClearStrain${vk}`).onclick = (e) => { e.stopPropagation(); clearStrainView(vk); };
@@ -2413,7 +2569,7 @@
     document.getElementById('btnClearTcalib').onclick = (e) => { e.stopPropagation(); calibs.time = []; activeCalibIds.time = null; drawnShapes = drawnShapes.filter(s => s.subType !== 'time_calib'); renderCalibChips(); redrawCanvas(); st("Time overrides cleared."); };
 
     document.getElementById('btnOff').onclick = (e) => { e.stopPropagation(); disableMeasurements(); };
-    document.getElementById('btnAdjustDots').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'adjust'; setActiveButton('btnAdjustDots', "Move Mode: Select a contour above and drag handles."); };
+    document.getElementById('btnAdjustDots').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'adjust'; setActiveButton('btnAdjustDots', "Move Mode: Drag handles to sculpt curve and update GLS live."); };
     document.getElementById('btnCalib').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'calibration'; setActiveButton('btnCalib', "Distance Override: Click 2 ends of scale bar (default 3.0 cm)."); };
     document.getElementById('btnVtiCalib').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'vti_calibration'; setActiveButton('btnVtiCalib', "Velocity Override: Click Baseline, then velocity tick."); };
     document.getElementById('btnTimeCalib').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'time_calibration'; setActiveButton('btnTimeCalib', "Time Override: Click 2 points across known time span."); };
@@ -2506,12 +2662,12 @@
             const sc = getActiveDistScale(), thickMm = parseFloat(strainThickSelect.value) || 3.0;
             const thickPx = sc ? ((thickMm / 10) / sc) : 10;
             const col = mode.endsWith('_ed') ? '#64d2ff' : '#30d158';
-            const fill = mode.endsWith('_ed') ? 'rgba(100,210,255,0.22)' : 'rgba(48,209,88,0.22)';
+            const fill = mode.endsWith('_ed') ? 'rgba(100,210,255,0.20)' : 'rgba(48,209,88,0.20)';
             drawTomTecStrainBandOnCtx(ctx, preview, thickPx, mode.endsWith('_es') ? 1.0 : 0.0, null, false, col, fill);
           }
           pts.forEach((p, idx) => {
             ctx.fillStyle = (idx === pts.length - 1) ? '#30d158' : '#ffd60a';
-            ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(p.x, p.y, 4.2, 0, Math.PI * 2); ctx.fill();
           });
           return;
         }
@@ -2525,7 +2681,12 @@
     function recalculateShape(shape) {
       if (shape.type === 'strain_band' && shape.viewKey && shape.phase) {
         const v = strainStore[shape.viewKey];
-        if (v) { if (shape.phase === 'ed') v.edPtsScreen = shape.pts; else v.esPtsScreen = shape.pts; syncStrainViewToSimpsonEF(shape.viewKey); }
+        if (v) {
+          if (shape.phase === 'ed') v.edPtsScreen = shape.pts;
+          else v.esPtsScreen = shape.pts;
+          syncStrainViewToSimpsonEF(shape.viewKey);
+          liveRecomputeStrainFromCurves(shape.viewKey);
+        }
         return;
       }
       if (shape.subType === 'area' || shape.subType === 'length') tryComputeVolume(shape.tag);
@@ -2575,7 +2736,7 @@
           type: 'strain_band', subType: `strain_${phase}`, tag: shapeTag, viewKey: vk, phase, frameIndex,
           thickMm, cmPerPixel: scale, visible: true, pts: smoothCurve,
           color: phase === 'ed' ? '#64d2ff' : '#30d158',
-          fillColor: phase === 'ed' ? 'rgba(100,210,255,0.22)' : 'rgba(48,209,88,0.22)'
+          fillColor: phase === 'ed' ? 'rgba(100,210,255,0.20)' : 'rgba(48,209,88,0.20)'
         });
 
         if (phase === 'ed') { v.edFrame = frameIndex; v.edPtsScreen = smoothCurve; v.edScaleCmPerPx = scale; }
@@ -2589,7 +2750,7 @@
           redrawCanvas();
           st(`<strong>${v.title} ED</strong> locked (Frame ${frameIndex + 1}). Scroll to <strong>ES</strong> frame and click <strong>ES</strong>.`);
         } else if (v.edPtsScreen && v.esPtsScreen) {
-          st(`<strong>${v.title} ED & ES</strong> ready. Click <strong>Track</strong> to run speckle tracking.`);
+          st(`<strong>${v.title} ED & ES</strong> ready. Click <strong>Track</strong> (or <strong>Move Dots</strong> to fine-tune).`);
         }
         return;
       }
@@ -2642,6 +2803,16 @@
       if (mode === 'off') return;
       if (pts.length === 0) await syncLiveCalibrationForCurrentFrame(false);
       pts.push(coords); updateFinishTraceVisibility(); redrawCanvas();
+
+      // TomTec 3-Click Auto-Completion for Strain (1. Left Annulus -> 2. Right Annulus -> 3. Apex)
+      if (isOpenStrainMode(mode)) {
+        if (pts.length === 1) st("Click 2/3: Right Mitral Annulus");
+        else if (pts.length === 2) st("Click 3/3: LV Apex (auto-completes contour)");
+        else if (pts.length === 3) {
+          await finishActiveTrace();
+        }
+        return;
+      }
 
       if (mode === 'calibration' && pts.length === 2) {
         const px = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
