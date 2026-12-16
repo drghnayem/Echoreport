@@ -251,59 +251,15 @@
             <div id="adjustFocusChips" class="em-chips"></div>
           </div>
 
-          <!-- Segmented Control Navigation -->
+          <!-- Segmented Control Navigation: Measure (Default) -> Strain -> Calibration -->
           <div class="em-seg-tabs">
-            <button class="em-seg-tab active" data-tab="strain">Strain</button>
-            <button class="em-seg-tab" data-tab="measure">Measure</button>
+            <button class="em-seg-tab active" data-tab="measure">Measure</button>
+            <button class="em-seg-tab" data-tab="strain">Strain</button>
             <button class="em-seg-tab" data-tab="calib">Calibration</button>
           </div>
 
-          <!-- TAB 1: STRAIN -->
-          <div id="tab-strain" class="em-tab-pane active">
-            <div class="em-card">
-              <div class="em-card-label">
-                <span>LV Longitudinal Strain (Endo)</span>
-                <div style="display:flex;align-items:center;gap:4px;">
-                  <span style="text-transform:none;font-weight:500;">ROI</span>
-                  <select id="strainThickSelect" class="em-select">
-                    <option value="2">2 mm</option>
-                    <option value="3" selected>3 mm</option>
-                    <option value="4">4 mm</option>
-                    <option value="5">5 mm</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="em-row">
-                <button id="lblStrain4c" class="em-row-title">A4C</button>
-                <button id="btnStrain4cEd" class="em-btn tool-btn">ED</button>
-                <button id="btnStrain4cEs" class="em-btn tool-btn">ES</button>
-                <button id="btnStrain4cTrack" class="em-btn track">Track</button>
-                <button id="btnClearStrain4c" class="em-btn x" title="Clear A4C">×</button>
-              </div>
-
-              <div class="em-row">
-                <button id="lblStrain2c" class="em-row-title">A2C</button>
-                <button id="btnStrain2cEd" class="em-btn tool-btn">ED</button>
-                <button id="btnStrain2cEs" class="em-btn tool-btn">ES</button>
-                <button id="btnStrain2cTrack" class="em-btn track">Track</button>
-                <button id="btnClearStrain2c" class="em-btn x" title="Clear A2C">×</button>
-              </div>
-
-              <div class="em-row">
-                <button id="lblStrain3c" class="em-row-title">A3C</button>
-                <button id="btnStrain3cEd" class="em-btn tool-btn">ED</button>
-                <button id="btnStrain3cEs" class="em-btn tool-btn">ES</button>
-                <button id="btnStrain3cTrack" class="em-btn track">Track</button>
-                <button id="btnClearStrain3c" class="em-btn x" title="Clear A3C">×</button>
-              </div>
-            </div>
-
-            <button id="btnOpenBullseye" class="em-btn full bullseye">18-Segment Bull's-Eye & GLS</button>
-          </div>
-
-          <!-- TAB 2: MEASUREMENTS -->
-          <div id="tab-measure" class="em-tab-pane">
+          <!-- TAB 1 (DEFAULT): MEASUREMENTS (2D & DOPPLER) -->
+          <div id="tab-measure" class="em-tab-pane active">
             <div class="em-card">
               <div class="em-card-label"><span>2D & Volumes (20-Disk / Area-Len)</span></div>
 
@@ -366,6 +322,50 @@
                 <button id="btnClearVmax" class="em-btn x" title="Clear Vmax">×</button>
               </div>
             </div>
+          </div>
+
+          <!-- TAB 2: STRAIN -->
+          <div id="tab-strain" class="em-tab-pane">
+            <div class="em-card">
+              <div class="em-card-label">
+                <span>LV Longitudinal Strain (Endo)</span>
+                <div style="display:flex;align-items:center;gap:4px;">
+                  <span style="text-transform:none;font-weight:500;">ROI</span>
+                  <select id="strainThickSelect" class="em-select">
+                    <option value="2">2 mm</option>
+                    <option value="3" selected>3 mm</option>
+                    <option value="4">4 mm</option>
+                    <option value="5">5 mm</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="em-row">
+                <button id="lblStrain4c" class="em-row-title">A4C</button>
+                <button id="btnStrain4cEd" class="em-btn tool-btn">ED</button>
+                <button id="btnStrain4cEs" class="em-btn tool-btn">ES</button>
+                <button id="btnStrain4cTrack" class="em-btn track">Track</button>
+                <button id="btnClearStrain4c" class="em-btn x" title="Clear A4C">×</button>
+              </div>
+
+              <div class="em-row">
+                <button id="lblStrain2c" class="em-row-title">A2C</button>
+                <button id="btnStrain2cEd" class="em-btn tool-btn">ED</button>
+                <button id="btnStrain2cEs" class="em-btn tool-btn">ES</button>
+                <button id="btnStrain2cTrack" class="em-btn track">Track</button>
+                <button id="btnClearStrain2c" class="em-btn x" title="Clear A2C">×</button>
+              </div>
+
+              <div class="em-row">
+                <button id="lblStrain3c" class="em-row-title">A3C</button>
+                <button id="btnStrain3cEd" class="em-btn tool-btn">ED</button>
+                <button id="btnStrain3cEs" class="em-btn tool-btn">ES</button>
+                <button id="btnStrain3cTrack" class="em-btn track">Track</button>
+                <button id="btnClearStrain3c" class="em-btn x" title="Clear A3C">×</button>
+              </div>
+            </div>
+
+            <button id="btnOpenBullseye" class="em-btn full bullseye">18-Segment Bull's-Eye & GLS</button>
           </div>
 
           <!-- TAB 3: CALIBRATION -->
@@ -1133,7 +1133,7 @@
     }
 
     // =========================================================================
-    // 3. CATMULL-ROM SPLINE, FREE-BREATHING APEX & MONOTONIC VELOCITY TRACKER
+    // 3. CATMULL-ROM SPLINE, APICAL ZERO-SLIDE & MONOTONIC VELOCITY TRACKER
     // =========================================================================
 
     function catmullRomSpline(points, subdivisions = 14) {
@@ -1373,11 +1373,11 @@
       return { dx: normal.nx * bestShift * edgeConf, dy: normal.ny * bestShift * edgeConf };
     }
 
-    // Biomechanical Solver:
-    // - Only mitral annular hinge points (0 and 36) are hard-locked; apex (18) moves freely with apical tissue
-    // - Smooth monotonic base-to-apex longitudinal velocity gradient along each wall (0->18 and 18->36)
-    //   eliminates artificial positive mid-wall stretch (+6.8%) and apical buckling (+2.1%)
-    // - Radial inward thickening stays adaptive to speckle confidence to preserve true RWMA
+    // Biomechanical Solver with Apical Cap Zero-Slide Symmetry:
+    // - Mitral annular hinge points (0 and 36) are anchored to user trace
+    // - Apex (node 18) moves freely along the radial/longitudinal axis (breathing naturally with the heart),
+    //   while its tangential lateral slide across the apical cap is anchored to priorTang[18] with reinforced
+    //   apical cap damping (nodes 15..21), eliminating asymmetric +/- apical splits
     function solveTomTecDisplacementField(curvePrev, rawPts, predPts, confs, anchorTargets, iterations = 16) {
       const n = curvePrev.length;
       const normals = getOutwardNormals(curvePrev);
@@ -1393,7 +1393,7 @@
         priorNorm[i] = pdx * nx + pdy * ny; priorTang[i] = pdx * tx + pdy * ty;
       }
 
-      // Lock ONLY the two mitral annular hinge points (0 and 36)
+      // Lock mitral annular hinge points (0 and 36)
       [0, 36].forEach(idx => {
         const nx = normals[idx].nx, ny = normals[idx].ny, tx = -ny, ty = nx;
         const adx = anchorTargets[idx].x - curvePrev[idx].x, ady = anchorTargets[idx].y - curvePrev[idx].y;
@@ -1401,20 +1401,20 @@
         priorNorm[idx] = dispNorm[idx]; priorTang[idx] = dispTang[idx];
       });
 
-      // Compute smooth base-to-apex longitudinal velocity gradient for each wall:
-      // Wall 1 (0 -> 18): tangential velocity tapers smoothly from dispTang[0] at base to dispTang[18] at apex
-      // Wall 2 (18 -> 36): tangential velocity tapers smoothly from dispTang[18] at apex to dispTang[36] at base
-      const smoothApexTang = 0.35 * dispTang[18] + 0.65 * priorTang[18];
+      // Zero-slide tangential anchor at the true apex (node 18) while keeping normal excursion free
+      const apexZeroSlideTang = priorTang[18];
+      dispTang[18] = apexZeroSlideTang;
+
       const targetTang = new Float64Array(n);
       for (let i = 0; i <= 18; i++) {
-        const u = i / 18; // 0 at Left Annulus -> 1 at Apex
+        const u = i / 18;
         const ease = 1 - Math.pow(1 - u, 1.35);
-        targetTang[i] = dispTang[0] * (1 - ease) + smoothApexTang * ease;
+        targetTang[i] = dispTang[0] * (1 - ease) + apexZeroSlideTang * ease;
       }
       for (let i = 18; i < n; i++) {
-        const u = (i - 18) / 18; // 0 at Apex -> 1 at Right Annulus
+        const u = (i - 18) / 18;
         const ease = Math.pow(u, 1.35);
-        targetTang[i] = smoothApexTang * (1 - ease) + dispTang[36] * ease;
+        targetTang[i] = apexZeroSlideTang * (1 - ease) + dispTang[36] * ease;
       }
 
       const curN = Float64Array.from(dispNorm);
@@ -1425,17 +1425,20 @@
         for (let i = 1; i < n - 1; i++) {
           const wData = Math.max(0.05, Math.min(0.95, confs[i]));
 
-          // Normal (radial inward thickening): preserves true hypokinesis/akinesis when confidence is high
+          // Normal (radial inward thickening): free across apex & walls, adaptive to speckle confidence
           const wNormData = 0.35 + 0.55 * wData;
           const lapN = 0.5 * (curN[i - 1] + curN[i + 1]) - curN[i];
           const stiffNorm = 0.58 * (1.0 - 0.65 * wData);
           nextN[i] += 0.45 * (wNormData * (dispNorm[i] - curN[i]) + (1 - wNormData) * 0.4 * (priorNorm[i] - curN[i]) + stiffNorm * lapN);
 
-          // Tangential (longitudinal base-to-apex gradient): blends local speckle motion with monotonic gradient
-          const wLocalTang = 0.32 * wData;
+          // Tangential (longitudinal shortening): reinforced zero-slide damping across apical cap (nodes 15..21)
+          const apexDist = Math.abs(i - 18);
+          const apicalCapDamp = apexDist <= 3 ? (1.0 - (4 - apexDist) * 0.22) : 1.0;
+          const wLocalTang = 0.32 * wData * apicalCapDamp;
           const lapT = 0.5 * (curT[i - 1] + curT[i + 1]) - curT[i];
-          nextT[i] += 0.48 * (wLocalTang * (dispTang[i] - curT[i]) + (1 - wLocalTang) * 0.65 * (targetTang[i] - curT[i]) + 0.72 * lapT);
+          nextT[i] += 0.48 * (wLocalTang * (dispTang[i] - curT[i]) + (1 - wLocalTang) * 0.72 * (targetTang[i] - curT[i]) + 0.76 * lapT);
         }
+        nextT[18] = apexZeroSlideTang;
         for (let i = 1; i < n - 1; i++) { curN[i] = nextN[i]; curT[i] = nextT[i]; }
       }
 
@@ -1457,7 +1460,6 @@
       const rawPts = [], confs = [], predPts = [];
       for (let k = 0; k < curveImg.length; k++) {
         const p = curveImg[k], nrm = normals[k];
-        // 80% true kinematic speckle velocity + 20% soft ES trajectory guide
         const predDx = 0.80 * prevVelImg[k].dx + 0.20 * priorStepImg[k].dx;
         const predDy = 0.80 * prevVelImg[k].dy + 0.20 * priorStepImg[k].dy;
         predPts.push({ x: p.x + predDx, y: p.y + predDy });
@@ -1617,7 +1619,6 @@
         fwd.push(res.curve); curVelFwd = res.vel;
       }
 
-      // Soft boundary projection onto ES contour (avoids artificial node-spacing compression)
       const softEs = fwd[N - 1].map((fp, k) => {
         if (k === 0) return { ...esCurveImg[0] };
         if (k === 36) return { ...esCurveImg[36] };
@@ -1847,7 +1848,7 @@
       bCtx.clearRect(0, 0, w, h);
 
       const cx = w / 2, cy = h / 2 + 4;
-      const rMax = 152, rMidBoundary = 102, rApicalBoundary = 52;
+      const rMax = 152, rMidBoundary = 102, rApicalBoundary = 54;
       const imgData = bCtx.createImageData(w, h), data = imgData.data;
 
       for (let py = 0; py < h; py++) {
@@ -1897,14 +1898,19 @@
       walls.forEach((wallObj, idx) => {
         const midAng = -Math.PI / 2 + idx * (Math.PI / 3);
         [
-          { rMid: rApicalBoundary * 0.62, val: wallObj.apical },
+          { rMid: rApicalBoundary * 0.68, val: wallObj.apical },
           { rMid: (rApicalBoundary + rMidBoundary) / 2, val: wallObj.mid },
           { rMid: (rMidBoundary + rMax) / 2, val: wallObj.basal }
         ].forEach(rp => {
-          bCtx.fillStyle = getStrainTextColor(rp.val);
-          bCtx.font = '600 11px -apple-system, sans-serif';
+          const txtCol = getStrainTextColor(rp.val);
+          bCtx.save();
+          bCtx.shadowColor = txtCol === '#ffffff' ? 'rgba(0,0,0,0.75)' : 'rgba(255,255,255,0.45)';
+          bCtx.shadowBlur = 3;
+          bCtx.fillStyle = txtCol;
+          bCtx.font = '600 10.5px -apple-system, sans-serif';
           bCtx.textAlign = 'center'; bCtx.textBaseline = 'middle';
           bCtx.fillText(rp.val !== null ? `${rp.val.toFixed(1)}` : '—', cx + rp.rMid * Math.cos(midAng), cy + rp.rMid * Math.sin(midAng));
+          bCtx.restore();
         });
         bCtx.fillStyle = '#d1d1d6'; bCtx.font = '600 10px -apple-system, sans-serif';
         bCtx.textAlign = 'center'; bCtx.textBaseline = 'middle';
