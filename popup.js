@@ -460,7 +460,7 @@
     // =========================================================================
     // 1. UNIVERSAL AUTO-PLAY CONTROLLER (DEFAULT: OFF — WORKS ON OSIMIS & OHIF)
     // =========================================================================
-    let autoPlayEnabled = false; // Default OFF as requested
+    let autoPlayEnabled = false;
     let autoPlayCheckTimer = null;
     let lastAutoPlayedSeriesKey = null;
 
@@ -471,7 +471,6 @@
         const pauseBtn = document.querySelector('label.wv-timeline-controls-button[ng-click*="vm.pause()"], [ng-click*="pause()"]');
         return Boolean(pauseBtn && pauseBtn.offsetParent !== null && !pauseBtn.classList.contains('ng-hide'));
       }
-      // OHIF: check if cine player is active
       if (ctxObj.cs?.utilities?.cine?.getToolState && ctxObj.vp?.element) {
         const cineState = ctxObj.cs.utilities.cine.getToolState(ctxObj.vp.element);
         if (cineState?.isPlaying) return true;
@@ -492,14 +491,12 @@
       lastAutoPlayedSeriesKey = seriesKey;
 
       if (ctxObj.engine === 'osimis') {
-        // 1) Try visible Play button in Osimis timeline
         const playCandidates = Array.from(document.querySelectorAll('label.wv-timeline-controls-button[ng-click*="play"], [ng-click*="vm.play()"], .wv-timeline-controls-button .fa-play'));
         const visiblePlay = playCandidates.find(el => el.offsetParent !== null);
         if (visiblePlay) {
           visiblePlay.click();
           return;
         }
-        // 2) Fallback: invoke vm.play() directly on Osimis Angular timeline scope
         try {
           if (window.angular) {
             const timelineEl = document.querySelector('.wv-timeline, [ng-controller*="Timeline"], wv-timeline');
@@ -512,7 +509,6 @@
           }
         } catch (_) {}
       } else {
-        // OHIF / Cornerstone3D: start native cine player
         try {
           if (ctxObj.cs?.utilities?.cine?.playClip && ctxObj.vp?.element) {
             ctxObj.cs.utilities.cine.playClip(ctxObj.vp.element, { framesPerSecond: 30 });
@@ -912,7 +908,7 @@
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         drawTomTecStrainBandOnCtx(ctx, fPts[curIdx], tPx, progress, frameSegStrains, false);
         activeLoopState.idx = (curIdx + 1) % fList.length;
-      }, 48);
+      }, 45);
     }
 
     stopStrainLoopBtn.onclick = (e) => {
@@ -1073,7 +1069,7 @@
           return { x: (sx - originX) * imgPxPerCssPxX, y: (sy - originY) * imgPxPerCssPxY };
         }
 
-        // Unified Osimis Multi-Frame Stack Controller
+        // Unified Osimis Multi-Frame Stack Controller (never uses unregistered loader schemes)
         let stackIds = [];
         let curIdx = 0;
         try {
@@ -1087,8 +1083,9 @@
         if (stackIds.length < 2) {
           const slider = document.querySelector('input[type="range"], .wv-cine-slider, .timeline-slider');
           const maxSlider = slider ? Number(slider.max || 0) : 0;
-          const colonMatch = String(img.imageId || '').match(/^(.*):(\d+)$/);
-          const queryMatch = String(img.imageId || '').match(/^(.*[?&]frame=)(\d+)(.*)$/i);
+          const rawId = String(img.imageId || '');
+          const colonMatch = rawId.match(/^(.*):(\d+)$/);
+          const queryMatch = rawId.match(/^(.*[?&]frame=)(\d+)(.*)$/i);
           if (colonMatch) {
             const total = Math.max(maxSlider + 1, Number(colonMatch[2]) + 1, 2);
             curIdx = Number(colonMatch[2]);
@@ -1098,6 +1095,9 @@
             const total = Math.max(maxSlider + (startZero ? 1 : 0), Number(queryMatch[2]), 2);
             curIdx = Number(queryMatch[2]) - (startZero ? 0 : 1);
             stackIds = Array.from({ length: total }, (_, i) => `${queryMatch[1]}${i + (startZero ? 0 : 1)}${queryMatch[3]}`);
+          } else if (maxSlider > 0) {
+            stackIds = Array.from({ length: maxSlider + 1 }, (_, i) => `${rawId}#frame=${i}`);
+            curIdx = Number(slider.value) || 0;
           }
         }
 
@@ -1107,11 +1107,12 @@
             const st = cs.getToolState && cs.getToolState(el, 'stack');
             if (st?.data?.[0]?.currentImageIdIndex != null) return Number(st.data[0].currentImageIdIndex);
           } catch (_) {}
+          const slider = document.querySelector('input[type="range"], .wv-cine-slider, .timeline-slider');
+          if (slider && slider.value !== '') return Number(slider.value);
           const cm = String(activeEntry.image?.imageId || '').match(/:(\d+)$/);
           return cm ? Number(cm[1]) : curIdx;
         };
 
-        // Update both Cornerstone stack & Osimis Angular timeline UI
         const setImageIdIndex = (targetIdx) => {
           if (targetIdx < 0 || (stackIds.length && targetIdx >= stackIds.length)) return;
           try {
@@ -1119,7 +1120,8 @@
             if (st?.data?.[0]) st.data[0].currentImageIdIndex = targetIdx;
           } catch (_) {}
 
-          // Sync Osimis Angular timeline scope if available
+          // 1) Drive Osimis Angular timeline controller directly
+          let angularMoved = false;
           try {
             if (window.angular) {
               const timelineEl = document.querySelector('.wv-timeline, [ng-controller*="Timeline"], wv-timeline');
@@ -1128,14 +1130,38 @@
               if (vm && typeof vm.setFrame === 'function') {
                 vm.setFrame(targetIdx);
                 scope.$applyAsync();
+                angularMoved = true;
+              } else if (vm && typeof vm.goToFrame === 'function') {
+                vm.goToFrame(targetIdx);
+                scope.$applyAsync();
+                angularMoved = true;
               }
             }
           } catch (_) {}
 
-          if (stackIds[targetIdx] && typeof cs.loadAndCacheImage === 'function') {
-            cs.loadAndCacheImage(stackIds[targetIdx]).then(loadedImg => {
-              cs.displayImage(el, loadedImg);
-            }).catch(() => {});
+          // 2) Drive timeline range slider input if Angular scope wasn't matched
+          if (!angularMoved) {
+            const slider = document.querySelector('input[type="range"], .wv-cine-slider, .timeline-slider');
+            if (slider) {
+              slider.value = String(targetIdx);
+              slider.dispatchEvent(new Event('input', { bubbles: true }));
+              slider.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          }
+
+          // 3) Also trigger Cornerstone scrollToIndex or displayImage if registered
+          try {
+            if (typeof cs.scrollToIndex === 'function') {
+              cs.scrollToIndex(el, targetIdx);
+            }
+          } catch (_) {}
+
+          const targetId = stackIds[targetIdx];
+          if (targetId && !targetId.includes('#frame=') && typeof cs.loadAndCacheImage === 'function') {
+            Promise.resolve()
+              .then(() => cs.loadAndCacheImage(targetId))
+              .then(loadedImg => { if (loadedImg) cs.displayImage(el, loadedImg); })
+              .catch(() => {});
           }
         };
 
@@ -1917,50 +1943,50 @@
       st(html);
     }
 
-    // Bulletproof Frame Pixel Extractor (works across OHIF & Osimis with timeout + canvas fallback)
+    // Bulletproof Frame Pixel Extractor (works across OHIF & Osimis with zero loader crashes)
     async function extractFrameGrayscale(ctxObj, imgIds, fIdx) {
-      const { cs, cols, rows } = ctxObj;
+      const { cs, el, cols, rows } = ctxObj;
       const targetId = imgIds[fIdx];
 
-      // 1) Try Cornerstone imageLoader with 450ms timeout so Osimis never hangs
-      if (targetId && cs?.imageLoader?.loadAndCacheImage) {
+      const pixelsToGray = (imageObj) => {
+        if (!imageObj || typeof imageObj.getPixelData !== 'function') return null;
+        const rgb = imageObj.getPixelData();
+        if (!rgb || !rgb.length) return null;
+        const strideBytes = Math.max(1, Math.round(rgb.length / (cols * rows)));
+        const gray = new Float32Array(cols * rows);
+        if (strideBytes >= 3) {
+          for (let i = 0, j = 0; i < gray.length; i++, j += strideBytes) {
+            gray[i] = 0.299 * rgb[j] + 0.587 * rgb[j + 1] + 0.114 * rgb[j + 2];
+          }
+        } else {
+          for (let i = 0; i < gray.length; i++) gray[i] = rgb[i];
+        }
+        return gray;
+      };
+
+      // 1) Try registered Cornerstone imageLoader (wrapped to catch synchronous & async loader errors)
+      if (targetId && !targetId.includes('#frame=') && cs?.imageLoader?.loadAndCacheImage) {
         try {
           const img = await Promise.race([
-            cs.imageLoader.loadAndCacheImage(targetId),
-            new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 450))
+            Promise.resolve().then(() => cs.imageLoader.loadAndCacheImage(targetId)),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 400))
           ]);
-          if (img && typeof img.getPixelData === 'function') {
-            const rgb = img.getPixelData();
-            const strideBytes = Math.max(1, Math.round(rgb.length / (cols * rows)));
-            const gray = new Float32Array(cols * rows);
-            if (strideBytes >= 3) {
-              for (let i = 0, j = 0; i < gray.length; i++, j += strideBytes) gray[i] = 0.299 * rgb[j] + 0.587 * rgb[j + 1] + 0.114 * rgb[j + 2];
-            } else {
-              for (let i = 0; i < gray.length; i++) gray[i] = rgb[i];
-            }
-            return gray;
-          }
+          const g = pixelsToGray(img);
+          if (g) return g;
         } catch (_) {}
       }
 
-      // 2) Fallback: seek frame in viewer and grab pixel data from active Cornerstone canvas
+      // 2) Seek frame in Osimis/OHIF viewer and read freshly rendered Cornerstone image buffer
       if (typeof ctxObj.setImageIdIndex === 'function') {
         ctxObj.setImageIdIndex(fIdx);
-        await new Promise(r => setTimeout(r, 35));
+        await new Promise(r => setTimeout(r, 55));
       }
-      if (ctxObj.img && typeof ctxObj.img.getPixelData === 'function') {
-        try {
-          const rgb = ctxObj.img.getPixelData();
-          const strideBytes = Math.max(1, Math.round(rgb.length / (cols * rows)));
-          const gray = new Float32Array(cols * rows);
-          if (strideBytes >= 3) {
-            for (let i = 0, j = 0; i < gray.length; i++, j += strideBytes) gray[i] = 0.299 * rgb[j] + 0.587 * rgb[j + 1] + 0.114 * rgb[j + 2];
-          } else {
-            for (let i = 0; i < gray.length; i++) gray[i] = rgb[i];
-          }
-          return gray;
-        } catch (_) {}
-      }
+      try {
+        const liveEnabled = el && typeof cs.getEnabledElement === 'function' ? cs.getEnabledElement(el) : null;
+        const gLive = pixelsToGray(liveEnabled?.image || ctxObj.img);
+        if (gLive) return gLive;
+      } catch (_) {}
+
       return new Float32Array(cols * rows);
     }
 
