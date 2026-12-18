@@ -101,7 +101,7 @@
         .em-pill-btn:active { transform: scale(0.97); }
         .em-pill-btn.danger { background: rgba(255, 69, 58, 0.18); border-color: rgba(255, 69, 58, 0.35); color: #ff6961; }
         .em-pill-btn.danger:hover { background: rgba(255, 69, 58, 0.3); }
-        .em-pill-btn.green { background: rgba(48, 209, 88, 0.18); border-color: rgba(48, 209, 88, 0.38); color: #30d158; }
+        .em-pill-btn.green { background: rgba(48, 209, 88, 0.22); border-color: rgba(48, 209, 88, 0.45); color: #30d158; }
 
         .em-quick-row {
           display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 10px;
@@ -226,7 +226,7 @@
             <span>EchoMeasure Pro</span>
           </div>
           <div class="em-win-btns">
-            <button id="toggleAutoPlayOsimis" class="em-pill-btn green" style="display:none;" title="Toggle Osimis Continuous Auto-Play">▶ Auto</button>
+            <button id="toggleAutoPlayAll" class="em-pill-btn" title="Toggle Auto-Play Loop on Clip Navigation (Osimis & OHIF)">⏸ Auto: OFF</button>
             <button id="minimizeHud" class="em-pill-btn" title="Minimize / Restore">–</button>
             <button id="closeHud" class="em-pill-btn danger" title="Close HUD">✕</button>
           </div>
@@ -432,7 +432,7 @@
     const hudPanel = document.getElementById('hudPanel');
     const panelBody = document.getElementById('panelBody');
     const minimizeBtn = document.getElementById('minimizeHud');
-    const autoPlayBtn = document.getElementById('toggleAutoPlayOsimis');
+    const autoPlayBtn = document.getElementById('toggleAutoPlayAll');
     const finishTraceBtn = document.getElementById('btnFinishTrace');
     const stopStrainLoopBtn = document.getElementById('btnStopStrainLoop');
     const adjustFocusBar = document.getElementById('adjustFocusBar');
@@ -458,89 +458,159 @@
     let activeLoopState = null;
 
     // =========================================================================
-    // 1. OSIMIS NATIVE PLAY / PAUSE AUTO-PLAY CONTROLLER
+    // 1. UNIVERSAL AUTO-PLAY CONTROLLER (DEFAULT: OFF — WORKS ON OSIMIS & OHIF)
     // =========================================================================
-    const isOsimisPage = window.location.pathname.includes('osimis-viewer');
-    let autoPlayOsimisEnabled = isOsimisPage;
+    let autoPlayEnabled = false; // Default OFF as requested
     let autoPlayCheckTimer = null;
-    let lastAutoPlayedSeriesUuid = null;
+    let lastAutoPlayedSeriesKey = null;
 
-    function getOsimisTimelineButtons() {
-      const playLabel = document.querySelector('label.wv-timeline-controls-button[ng-click*="vm.play()"]');
-      const pauseLabel = document.querySelector('label.wv-timeline-controls-button[ng-click*="vm.pause()"]');
-      return { playLabel, pauseLabel };
-    }
-
-    function clickOsimisPlay() {
-      if (!autoPlayOsimisEnabled || !isOsimisPage || activeLoopTimer) return;
+    function isViewerCurrentlyPlaying() {
       const ctxObj = getActiveCornerstoneContext();
-      if (!ctxObj || ctxObj.engine !== 'osimis') return;
-
-      const rawId = String(ctxObj.imgId || '');
-      const instanceUuid = rawId.split(':')[0];
-      if (!instanceUuid) return;
-
-      const frameSlider = document.querySelector('input[type="range"], .wv-cine-slider, .timeline-slider');
-      const maxFrames = frameSlider ? Number(frameSlider.max || 0) : 0;
-      const isMultiFrame = maxFrames > 1 || /:\d+$/.test(rawId);
-      if (!isMultiFrame || lastAutoPlayedSeriesUuid === instanceUuid) return;
-
-      lastAutoPlayedSeriesUuid = instanceUuid;
-      const { playLabel } = getOsimisTimelineButtons();
-      if (playLabel && playLabel.offsetParent !== null) playLabel.click();
+      if (!ctxObj) return false;
+      if (ctxObj.engine === 'osimis') {
+        const pauseBtn = document.querySelector('label.wv-timeline-controls-button[ng-click*="vm.pause()"], [ng-click*="pause()"]');
+        return Boolean(pauseBtn && pauseBtn.offsetParent !== null && !pauseBtn.classList.contains('ng-hide'));
+      }
+      // OHIF: check if cine player is active
+      if (ctxObj.cs?.utilities?.cine?.getToolState && ctxObj.vp?.element) {
+        const cineState = ctxObj.cs.utilities.cine.getToolState(ctxObj.vp.element);
+        if (cineState?.isPlaying) return true;
+      }
+      return false;
     }
 
-    function clickOsimisPause() {
-      if (!isOsimisPage) return;
-      const { pauseLabel } = getOsimisTimelineButtons();
-      if (pauseLabel && pauseLabel.offsetParent !== null) pauseLabel.click();
+    function triggerViewerPlay(forceImmediate = false) {
+      if (!autoPlayEnabled || activeLoopTimer) return;
+      const ctxObj = getActiveCornerstoneContext();
+      if (!ctxObj) return;
+
+      const ids = typeof ctxObj.getImageIds === 'function' ? ctxObj.getImageIds() : [];
+      if (ids.length < 2) return;
+
+      const seriesKey = String(ctxObj.imgId || '').replace(/[:?&]frame=\d+|:\d+$/, '');
+      if (!forceImmediate && lastAutoPlayedSeriesKey === seriesKey) return;
+      lastAutoPlayedSeriesKey = seriesKey;
+
+      if (ctxObj.engine === 'osimis') {
+        // 1) Try visible Play button in Osimis timeline
+        const playCandidates = Array.from(document.querySelectorAll('label.wv-timeline-controls-button[ng-click*="play"], [ng-click*="vm.play()"], .wv-timeline-controls-button .fa-play'));
+        const visiblePlay = playCandidates.find(el => el.offsetParent !== null);
+        if (visiblePlay) {
+          visiblePlay.click();
+          return;
+        }
+        // 2) Fallback: invoke vm.play() directly on Osimis Angular timeline scope
+        try {
+          if (window.angular) {
+            const timelineEl = document.querySelector('.wv-timeline, [ng-controller*="Timeline"], wv-timeline');
+            const scope = timelineEl ? window.angular.element(timelineEl).scope() : null;
+            const vm = scope?.vm || scope?.$parent?.vm;
+            if (vm && typeof vm.play === 'function') {
+              vm.play();
+              scope.$applyAsync();
+            }
+          }
+        } catch (_) {}
+      } else {
+        // OHIF / Cornerstone3D: start native cine player
+        try {
+          if (ctxObj.cs?.utilities?.cine?.playClip && ctxObj.vp?.element) {
+            ctxObj.cs.utilities.cine.playClip(ctxObj.vp.element, { framesPerSecond: 30 });
+            return;
+          }
+        } catch (_) {}
+        const ohifPlayBtn = document.querySelector('[data-cy="cine-btn"], button[aria-label*="Play" i], button[title*="Play" i]');
+        if (ohifPlayBtn && !isViewerCurrentlyPlaying()) {
+          ohifPlayBtn.click();
+        }
+      }
     }
 
-    function scheduleOsimisAutoPlay(delayMs = 340) {
-      if (!autoPlayOsimisEnabled || !isOsimisPage) return;
+    function triggerViewerPause() {
+      const ctxObj = getActiveCornerstoneContext();
+      if (!ctxObj) return;
+
+      if (ctxObj.engine === 'osimis') {
+        const pauseCandidates = Array.from(document.querySelectorAll('label.wv-timeline-controls-button[ng-click*="pause"], [ng-click*="vm.pause()"], .wv-timeline-controls-button .fa-pause'));
+        const visiblePause = pauseCandidates.find(el => el.offsetParent !== null);
+        if (visiblePause) {
+          visiblePause.click();
+          return;
+        }
+        try {
+          if (window.angular) {
+            const timelineEl = document.querySelector('.wv-timeline, [ng-controller*="Timeline"], wv-timeline');
+            const scope = timelineEl ? window.angular.element(timelineEl).scope() : null;
+            const vm = scope?.vm || scope?.$parent?.vm;
+            if (vm && typeof vm.pause === 'function') {
+              vm.pause();
+              scope.$applyAsync();
+            }
+          }
+        } catch (_) {}
+      } else {
+        try {
+          if (ctxObj.cs?.utilities?.cine?.stopClip && ctxObj.vp?.element) {
+            ctxObj.cs.utilities.cine.stopClip(ctxObj.vp.element);
+            return;
+          }
+        } catch (_) {}
+        if (isViewerCurrentlyPlaying()) {
+          const ohifPlayBtn = document.querySelector('[data-cy="cine-btn"], button[aria-label*="Pause" i], button[title*="Pause" i]');
+          if (ohifPlayBtn) ohifPlayBtn.click();
+        }
+      }
+    }
+
+    function scheduleViewerAutoPlay(delayMs = 340) {
+      if (!autoPlayEnabled) return;
       clearTimeout(autoPlayCheckTimer);
-      autoPlayCheckTimer = setTimeout(() => clickOsimisPlay(), delayMs);
+      autoPlayCheckTimer = setTimeout(() => triggerViewerPlay(false), delayMs);
     }
 
-    if (isOsimisPage && autoPlayBtn) {
-      autoPlayBtn.style.display = 'inline-block';
+    if (autoPlayBtn) {
       autoPlayBtn.onclick = (e) => {
         e.stopPropagation();
-        autoPlayOsimisEnabled = !autoPlayOsimisEnabled;
-        if (autoPlayOsimisEnabled) {
-          autoPlayBtn.textContent = '▶ Auto';
+        autoPlayEnabled = !autoPlayEnabled;
+        if (autoPlayEnabled) {
+          autoPlayBtn.textContent = '▶ Auto: ON';
           autoPlayBtn.classList.add('green');
-          lastAutoPlayedSeriesUuid = null;
-          scheduleOsimisAutoPlay(120);
+          lastAutoPlayedSeriesKey = null;
+          triggerViewerPlay(true);
+          st("▶ Auto-Play turned <strong>ON</strong> (Osimis & OHIF).");
         } else {
-          autoPlayBtn.textContent = '⏸ Auto';
+          autoPlayBtn.textContent = '⏸ Auto: OFF';
           autoPlayBtn.classList.remove('green');
           clearTimeout(autoPlayCheckTimer);
-          clickOsimisPause();
+          triggerViewerPause();
+          st("⏸ Auto-Play turned <strong>OFF</strong>.");
         }
       };
     }
 
-    const onOsimisKeyNav = (e) => {
-      if (!isOsimisPage) return;
+    const onViewerKeyNav = (e) => {
+      if (!autoPlayEnabled) return;
       if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-      if (e.code === 'Space' || e.key === ' ') { clearTimeout(autoPlayCheckTimer); return; }
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && autoPlayOsimisEnabled) {
-        lastAutoPlayedSeriesUuid = null;
-        scheduleOsimisAutoPlay(340);
+      if (e.code === 'Space' || e.key === ' ') {
+        clearTimeout(autoPlayCheckTimer);
+        return;
+      }
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+        lastAutoPlayedSeriesKey = null;
+        scheduleViewerAutoPlay(340);
       }
     };
 
-    const onOsimisThumbClick = (e) => {
-      if (!autoPlayOsimisEnabled || !isOsimisPage || hudPanel.contains(e.target)) return;
-      if (e.target.closest('.wvSerieslist__seriesItem, .wv-series-list, .series-thumbnail')) {
-        lastAutoPlayedSeriesUuid = null;
-        scheduleOsimisAutoPlay(340);
+    const onViewerThumbClick = (e) => {
+      if (!autoPlayEnabled || hudPanel.contains(e.target)) return;
+      if (e.target.closest('.wvSerieslist__seriesItem, .wv-series-list, .series-thumbnail, [data-cy*="thumbnail"], [id*="thumbnail"]')) {
+        lastAutoPlayedSeriesKey = null;
+        scheduleViewerAutoPlay(360);
       }
     };
 
-    document.addEventListener('keydown', onOsimisKeyNav, true);
-    document.addEventListener('click', onOsimisThumbClick, true);
+    document.addEventListener('keydown', onViewerKeyNav, true);
+    document.addEventListener('click', onViewerThumbClick, true);
 
     // =========================================================================
     // 2. CROSS-VIEWER STUDY / IMAGE & FRAME NAVIGATION CONTROLLER (OHIF + OSIMIS)
@@ -551,7 +621,6 @@
       const frameIndex = typeof ctxObj.getCurrentImageIdIndex === 'function' ? ctxObj.getCurrentImageIdIndex() : 0;
 
       if (ctxObj.engine === 'osimis') {
-        // Orthanc imageId format: "orthanc:<uuid>:<frame>" or "<uuid>:<frame>" or "wadouri:...?frame=<n>"
         const baseNoFrame = rawId.replace(/:\d+$/, '').replace(/([?&]frame=)\d+/i, '$10');
         const uuidMatch = rawId.match(/[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}/i);
         return {
@@ -562,7 +631,6 @@
         };
       }
 
-      // OHIF / Cornerstone3D: strip frame query param and read SeriesInstanceUID from metadata
       const baseNoFrame = rawId.replace(/([?&]frame=)\d+/i, '$11');
       const seriesUid = String(
         ctxObj.metaInstance?.SeriesInstanceUID ||
@@ -579,7 +647,7 @@
 
     async function navigateToSavedLocation(loc) {
       if (!loc) return;
-      clickOsimisPause();
+      triggerViewerPause();
       const ctxObj = getActiveCornerstoneContext();
       if (!ctxObj) return;
 
@@ -590,7 +658,6 @@
 
       if (isDifferentSeries) {
         if (ctxObj.engine === 'osimis') {
-          // 1) Try clicking matching series thumbnail in Osimis left series strip
           const targetUuid = loc.seriesInstanceUid;
           let switched = false;
           if (targetUuid) {
@@ -607,7 +674,6 @@
             }
           }
 
-          // 2) Direct Cornerstone image load fallback for Osimis
           if (!switched && loc.imageBaseId && ctxObj.cs && ctxObj.el) {
             const targetFrame = loc.frameIndex != null ? loc.frameIndex : 0;
             const targetImgId = `${loc.imageBaseId}:${targetFrame}`;
@@ -615,14 +681,11 @@
               const loadedImg = await ctxObj.cs.loadAndCacheImage(targetImgId);
               ctxObj.cs.displayImage(ctxObj.el, loadedImg);
               const st = ctxObj.cs.getToolState && ctxObj.cs.getToolState(ctxObj.el, 'stack');
-              if (st?.data?.[0]) {
-                st.data[0].currentImageIdIndex = targetFrame;
-              }
+              if (st?.data?.[0]) st.data[0].currentImageIdIndex = targetFrame;
               return;
             } catch (_) {}
           }
 
-          // Wait briefly for series load, then seek exact frame
           await new Promise(r => setTimeout(r, 260));
           const refreshedCtx = getActiveCornerstoneContext();
           if (refreshedCtx && loc.frameIndex != null && typeof refreshedCtx.setImageIdIndex === 'function') {
@@ -630,7 +693,6 @@
           }
           return;
         } else {
-          // OHIF: find matching series thumbnail in left study browser & click it
           const targetUid = loc.seriesInstanceUid;
           if (targetUid) {
             const ohifThumbs = Array.from(document.querySelectorAll('[data-cy*="thumbnail"], .series-thumbnail, [id*="thumbnail"]'));
@@ -648,7 +710,6 @@
         }
       }
 
-      // Same series/image: jump directly to saved frame index
       if (loc.frameIndex != null && typeof ctxObj.setImageIdIndex === 'function') {
         ctxObj.setImageIdIndex(loc.frameIndex);
       }
@@ -820,8 +881,8 @@
       redrawCanvas();
     }
 
-    function startStrainLoop(viewKey, frameList, framesScreen, thickScreenPx, ctxObj, esIdxInLoop) {
-      clickOsimisPause();
+    function startStrainLoop(viewKey, frameList, framesScreen, thickScreenPx, esIdxInLoop) {
+      triggerViewerPause();
       stopStrainLoop();
       if (!frameList || frameList.length === 0 || !framesScreen || framesScreen.length === 0) return;
 
@@ -830,19 +891,20 @@
         viewKey, frameList, framesScreen,
         segCurves: v ? v.segCurves : null,
         esIdxInLoop: esIdxInLoop || Math.max(1, frameList.length - 1),
-        thickScreenPx, idx: 0, ctxObj
+        thickScreenPx, idx: 0
       };
       stopStrainLoopBtn.style.display = 'block';
       canvas.style.pointerEvents = 'none';
 
       activeLoopTimer = setInterval(() => {
         if (!activeLoopState || !document.getElementById('echomeasure-hud-root')) { stopStrainLoop(); return; }
-        const { frameList: fList, framesScreen: fPts, segCurves, esIdxInLoop: esIdx, thickScreenPx: tPx, ctxObj: cObj } = activeLoopState;
+        const { frameList: fList, framesScreen: fPts, segCurves, esIdxInLoop: esIdx, thickScreenPx: tPx } = activeLoopState;
         const curIdx = activeLoopState.idx;
         const progress = curIdx <= esIdx
           ? (curIdx / Math.max(1, esIdx))
           : Math.max(0, 1 - ((curIdx - esIdx) / Math.max(1, fList.length - 1 - esIdx)));
 
+        const cObj = getActiveCornerstoneContext();
         if (cObj && typeof cObj.setImageIdIndex === 'function') {
           cObj.setImageIdIndex(fList[curIdx]);
         }
@@ -850,7 +912,7 @@
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         drawTomTecStrainBandOnCtx(ctx, fPts[curIdx], tPx, progress, frameSegStrains, false);
         activeLoopState.idx = (curIdx + 1) % fList.length;
-      }, 45);
+      }, 48);
     }
 
     stopStrainLoopBtn.onclick = (e) => {
@@ -878,7 +940,7 @@
       if (isMinimized) {
         disableMeasurements();
         panelBody.style.display = 'none';
-        hudPanel.style.width = isOsimisPage ? '250px' : '195px';
+        hudPanel.style.width = '240px';
         minimizeBtn.innerText = '+';
       } else {
         panelBody.style.display = 'block';
@@ -1048,21 +1110,39 @@
           const cm = String(activeEntry.image?.imageId || '').match(/:(\d+)$/);
           return cm ? Number(cm[1]) : curIdx;
         };
+
+        // Update both Cornerstone stack & Osimis Angular timeline UI
         const setImageIdIndex = (targetIdx) => {
-          if (!stackIds[targetIdx]) return;
+          if (targetIdx < 0 || (stackIds.length && targetIdx >= stackIds.length)) return;
           try {
             const st = cs.getToolState && cs.getToolState(el, 'stack');
             if (st?.data?.[0]) st.data[0].currentImageIdIndex = targetIdx;
           } catch (_) {}
-          cs.loadAndCacheImage(stackIds[targetIdx]).then(loadedImg => {
-            cs.displayImage(el, loadedImg);
-          }).catch(() => {});
+
+          // Sync Osimis Angular timeline scope if available
+          try {
+            if (window.angular) {
+              const timelineEl = document.querySelector('.wv-timeline, [ng-controller*="Timeline"], wv-timeline');
+              const scope = timelineEl ? window.angular.element(timelineEl).scope() : null;
+              const vm = scope?.vm || scope?.$parent?.vm;
+              if (vm && typeof vm.setFrame === 'function') {
+                vm.setFrame(targetIdx);
+                scope.$applyAsync();
+              }
+            }
+          } catch (_) {}
+
+          if (stackIds[targetIdx] && typeof cs.loadAndCacheImage === 'function') {
+            cs.loadAndCacheImage(stackIds[targetIdx]).then(loadedImg => {
+              cs.displayImage(el, loadedImg);
+            }).catch(() => {});
+          }
         };
 
         const rowSpacingMm = Number(img.rowPixelSpacing) || null;
         const colSpacingMm = Number(img.columnPixelSpacing) || rowSpacingMm;
         return {
-          engine: 'osimis', cs, el, vp, img, imgId: img.imageId || '',
+          engine: 'osimis', cs, el, csCanvas, vp, img, imgId: img.imageId || '',
           metaInstance: { Columns: cols, Rows: rows, PixelSpacing: rowSpacingMm ? [rowSpacingMm, colSpacingMm] : null },
           regions: [], vpRect, cols, rows, imgPxPerCssPxX, imgPxPerCssPxY, imgToScreen, screenToImg,
           getImageIds, getCurrentImageIdIndex, setImageIdIndex
@@ -1128,7 +1208,7 @@
       const setImageIdIndex = (idx) => { if (typeof vp.setImageIdIndex === 'function') vp.setImageIdIndex(idx); };
 
       return {
-        engine: 'ohif', cs, vp, imgId, metaInstance, regions, vpRect, cols, rows,
+        engine: 'ohif', cs, csCanvas, vp, imgId, metaInstance, regions, vpRect, cols, rows,
         imgPxPerCssPxX, imgPxPerCssPxY, imgToScreen, screenToImg,
         getImageIds, getCurrentImageIdIndex, setImageIdIndex
       };
@@ -1837,6 +1917,53 @@
       st(html);
     }
 
+    // Bulletproof Frame Pixel Extractor (works across OHIF & Osimis with timeout + canvas fallback)
+    async function extractFrameGrayscale(ctxObj, imgIds, fIdx) {
+      const { cs, cols, rows } = ctxObj;
+      const targetId = imgIds[fIdx];
+
+      // 1) Try Cornerstone imageLoader with 450ms timeout so Osimis never hangs
+      if (targetId && cs?.imageLoader?.loadAndCacheImage) {
+        try {
+          const img = await Promise.race([
+            cs.imageLoader.loadAndCacheImage(targetId),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 450))
+          ]);
+          if (img && typeof img.getPixelData === 'function') {
+            const rgb = img.getPixelData();
+            const strideBytes = Math.max(1, Math.round(rgb.length / (cols * rows)));
+            const gray = new Float32Array(cols * rows);
+            if (strideBytes >= 3) {
+              for (let i = 0, j = 0; i < gray.length; i++, j += strideBytes) gray[i] = 0.299 * rgb[j] + 0.587 * rgb[j + 1] + 0.114 * rgb[j + 2];
+            } else {
+              for (let i = 0; i < gray.length; i++) gray[i] = rgb[i];
+            }
+            return gray;
+          }
+        } catch (_) {}
+      }
+
+      // 2) Fallback: seek frame in viewer and grab pixel data from active Cornerstone canvas
+      if (typeof ctxObj.setImageIdIndex === 'function') {
+        ctxObj.setImageIdIndex(fIdx);
+        await new Promise(r => setTimeout(r, 35));
+      }
+      if (ctxObj.img && typeof ctxObj.img.getPixelData === 'function') {
+        try {
+          const rgb = ctxObj.img.getPixelData();
+          const strideBytes = Math.max(1, Math.round(rgb.length / (cols * rows)));
+          const gray = new Float32Array(cols * rows);
+          if (strideBytes >= 3) {
+            for (let i = 0, j = 0; i < gray.length; i++, j += strideBytes) gray[i] = 0.299 * rgb[j] + 0.587 * rgb[j + 1] + 0.114 * rgb[j + 2];
+          } else {
+            for (let i = 0; i < gray.length; i++) gray[i] = rgb[i];
+          }
+          return gray;
+        } catch (_) {}
+      }
+      return new Float32Array(cols * rows);
+    }
+
     async function runStrainTrackingForView(viewKey) {
       stopStrainLoop();
       const v = strainStore[viewKey];
@@ -1847,7 +1974,7 @@
 
       const ctxObj = getActiveCornerstoneContext();
       if (!ctxObj) { st("Active PACS cine viewport not found."); return; }
-      const { cs, cols, rows, imgPxPerCssPxY, imgToScreen, screenToImg } = ctxObj;
+      const { cols, rows, imgPxPerCssPxY, imgToScreen, screenToImg } = ctxObj;
       const imgIds = typeof ctxObj.getImageIds === 'function' ? ctxObj.getImageIds() : [];
       if (imgIds.length < 2) { st("Multi-frame cine clip required for tracking."); return; }
 
@@ -1866,187 +1993,180 @@
 
       st(`Tracking <strong>${v.title}</strong> across frames ${edF + 1} → ${esF + 1}...`);
 
-      const loadGrayFrame = async (fIdx) => {
-        const img = await cs.imageLoader.loadAndCacheImage(imgIds[fIdx]);
-        const rgb = img.getPixelData();
-        const strideBytes = Math.max(1, Math.round(rgb.length / (cols * rows)));
-        const gray = new Float32Array(cols * rows);
-        if (strideBytes >= 3) {
-          for (let i = 0, j = 0; i < gray.length; i++, j += strideBytes) gray[i] = 0.299 * rgb[j] + 0.587 * rgb[j + 1] + 0.114 * rgb[j + 2];
-        } else {
-          for (let i = 0; i < gray.length; i++) gray[i] = rgb[i];
-        }
-        return gray;
-      };
+      try {
+        const step = esF > edF ? 1 : -1;
+        const sysFrames = [];
+        for (let f = edF; step > 0 ? f <= esF : f >= esF; f += step) sysFrames.push(f);
+        const Nsys = sysFrames.length;
 
-      const step = esF > edF ? 1 : -1;
-      const sysFrames = [];
-      for (let f = edF; step > 0 ? f <= esF : f >= esF; f += step) sysFrames.push(f);
-      const Nsys = sysFrames.length;
-
-      const sysGrays = [];
-      for (const f of sysFrames) sysGrays.push(await loadGrayFrame(f));
-
-      const edCurveImg = v.edPtsScreen.map(p => screenToImg(p.x, p.y));
-      const esCurveImg = v.esPtsScreen.map(p => screenToImg(p.x, p.y));
-
-      function getTimedAnchorCurve(tNorm, startC, endC) {
-        const ease = 0.5 * (1 - Math.cos(Math.PI * tNorm));
-        return startC.map((ep, k) => ({ x: ep.x + (endC[k].x - ep.x) * ease, y: ep.y + (endC[k].y - ep.y) * ease }));
-      }
-
-      const fwd = [edCurveImg.map(p => ({ ...p }))];
-      let curVelFwd = edCurveImg.map((ep, k) => ({ dx: (esCurveImg[k].x - ep.x) / Math.max(1, Nsys - 1), dy: (esCurveImg[k].y - ep.y) / Math.max(1, Nsys - 1) }));
-      for (let i = 0; i < Nsys - 1; i++) {
-        const prevA = getTimedAnchorCurve(i / Math.max(1, Nsys - 1), edCurveImg, esCurveImg);
-        const nextA = getTimedAnchorCurve((i + 1) / Math.max(1, Nsys - 1), edCurveImg, esCurveImg);
-        const priorStep = nextA.map((np, k) => ({ dx: np.x - prevA[k].x, dy: np.y - prevA[k].y }));
-        const res = trackMaterialFrameImg(sysGrays[i], sysGrays[i + 1], cols, rows, fwd[i], curVelFwd, priorStep, nextA, pxPerMm);
-        fwd.push(res.curve); curVelFwd = res.vel;
-      }
-
-      const softEs = fwd[Nsys - 1].map((fp, k) => {
-        if (k === 0) return { ...esCurveImg[0] };
-        if (k === 36) return { ...esCurveImg[36] };
-        const proj = projectOntoPolyline(fp, esCurveImg);
-        return { x: 0.70 * proj.x + 0.30 * esCurveImg[k].x, y: 0.70 * proj.y + 0.30 * esCurveImg[k].y };
-      });
-
-      const bwd = new Array(Nsys);
-      bwd[Nsys - 1] = softEs;
-      let curVelBwd = softEs.map((sp, k) => ({ dx: (edCurveImg[k].x - sp.x) / Math.max(1, Nsys - 1), dy: (edCurveImg[k].y - sp.y) / Math.max(1, Nsys - 1) }));
-      for (let i = Nsys - 1; i > 0; i--) {
-        const prevA = getTimedAnchorCurve(i / Math.max(1, Nsys - 1), edCurveImg, esCurveImg);
-        const nextA = getTimedAnchorCurve((i - 1) / Math.max(1, Nsys - 1), edCurveImg, esCurveImg);
-        const priorStep = nextA.map((np, k) => ({ dx: np.x - prevA[k].x, dy: np.y - prevA[k].y }));
-        const res = trackMaterialFrameImg(sysGrays[i], sysGrays[i - 1], cols, rows, bwd[i], curVelBwd, priorStep, nextA, pxPerMm);
-        bwd[i - 1] = res.curve; curVelBwd = res.vel;
-      }
-
-      const sysTrackedImg = [];
-      for (let i = 0; i < Nsys; i++) {
-        const alpha = 0.5 * (1 - Math.cos(Math.PI * (i / Math.max(1, Nsys - 1))));
-        sysTrackedImg.push(fwd[i].map((fp, k) => ({ x: (1 - alpha) * fp.x + alpha * bwd[i][k].x, y: (1 - alpha) * fp.y + alpha * bwd[i][k].y })));
-      }
-
-      let fullFrames = [...sysFrames];
-      let fullTrackedImg = [...sysTrackedImg];
-      const esIdxInLoop = Nsys - 1;
-
-      if (step > 0 && esF + Math.max(6, Math.round(Nsys * 0.8)) < imgIds.length) {
-        const maxDiaEnd = Math.min(imgIds.length - 1, esF + Math.round(Nsys * 1.4));
-        const candStart = Math.min(maxDiaEnd, esF + Math.max(5, Math.round(Nsys * 0.7)));
-        let bestNextEd = null, bestErr = Infinity;
-        for (let f = candStart; f <= maxDiaEnd; f++) {
-          const gCand = await loadGrayFrame(f);
-          let err = 0, cnt = 0;
-          for (let i = 0; i < sysGrays[0].length; i += 32) { err += Math.abs(gCand[i] - sysGrays[0][i]); cnt++; }
-          const meanDiff = err / Math.max(1, cnt);
-          if (meanDiff < bestErr) { bestErr = meanDiff; bestNextEd = f; }
+        const sysGrays = [];
+        for (const f of sysFrames) {
+          sysGrays.push(await extractFrameGrayscale(ctxObj, imgIds, f));
         }
 
-        if (bestNextEd !== null && bestNextEd > esF + 3 && bestErr < 18.0) {
-          const diaFrames = [];
-          for (let f = esF; f <= bestNextEd; f++) diaFrames.push(f);
-          const Ndia = diaFrames.length;
-          const diaGrays = [sysGrays[Nsys - 1]];
-          for (let d = 1; d < Ndia; d++) diaGrays.push(await loadGrayFrame(diaFrames[d]));
+        const edCurveImg = v.edPtsScreen.map(p => screenToImg(p.x, p.y));
+        const esCurveImg = v.esPtsScreen.map(p => screenToImg(p.x, p.y));
 
-          const diaFwd = [softEs.map(p => ({ ...p }))];
-          let velDiaF = softEs.map((sp, k) => ({ dx: (edCurveImg[k].x - sp.x) / Math.max(1, Ndia - 1), dy: (edCurveImg[k].y - sp.y) / Math.max(1, Ndia - 1) }));
-          for (let i = 0; i < Ndia - 1; i++) {
-            const prevA = getTimedAnchorCurve(i / Math.max(1, Ndia - 1), softEs, edCurveImg);
-            const nextA = getTimedAnchorCurve((i + 1) / Math.max(1, Ndia - 1), softEs, edCurveImg);
-            const priorStep = nextA.map((np, k) => ({ dx: np.x - prevA[k].x, dy: np.y - prevA[k].y }));
-            const res = trackMaterialFrameImg(diaGrays[i], diaGrays[i + 1], cols, rows, diaFwd[i], velDiaF, priorStep, nextA, pxPerMm);
-            diaFwd.push(res.curve); velDiaF = res.vel;
+        function getTimedAnchorCurve(tNorm, startC, endC) {
+          const ease = 0.5 * (1 - Math.cos(Math.PI * tNorm));
+          return startC.map((ep, k) => ({ x: ep.x + (endC[k].x - ep.x) * ease, y: ep.y + (endC[k].y - ep.y) * ease }));
+        }
+
+        const fwd = [edCurveImg.map(p => ({ ...p }))];
+        let curVelFwd = edCurveImg.map((ep, k) => ({ dx: (esCurveImg[k].x - ep.x) / Math.max(1, Nsys - 1), dy: (esCurveImg[k].y - ep.y) / Math.max(1, Nsys - 1) }));
+        for (let i = 0; i < Nsys - 1; i++) {
+          const prevA = getTimedAnchorCurve(i / Math.max(1, Nsys - 1), edCurveImg, esCurveImg);
+          const nextA = getTimedAnchorCurve((i + 1) / Math.max(1, Nsys - 1), edCurveImg, esCurveImg);
+          const priorStep = nextA.map((np, k) => ({ dx: np.x - prevA[k].x, dy: np.y - prevA[k].y }));
+          const res = trackMaterialFrameImg(sysGrays[i], sysGrays[i + 1], cols, rows, fwd[i], curVelFwd, priorStep, nextA, pxPerMm);
+          fwd.push(res.curve); curVelFwd = res.vel;
+        }
+
+        const softEs = fwd[Nsys - 1].map((fp, k) => {
+          if (k === 0) return { ...esCurveImg[0] };
+          if (k === 36) return { ...esCurveImg[36] };
+          const proj = projectOntoPolyline(fp, esCurveImg);
+          return { x: 0.70 * proj.x + 0.30 * esCurveImg[k].x, y: 0.70 * proj.y + 0.30 * esCurveImg[k].y };
+        });
+
+        const bwd = new Array(Nsys);
+        bwd[Nsys - 1] = softEs;
+        let curVelBwd = softEs.map((sp, k) => ({ dx: (edCurveImg[k].x - sp.x) / Math.max(1, Nsys - 1), dy: (edCurveImg[k].y - sp.y) / Math.max(1, Nsys - 1) }));
+        for (let i = Nsys - 1; i > 0; i--) {
+          const prevA = getTimedAnchorCurve(i / Math.max(1, Nsys - 1), edCurveImg, esCurveImg);
+          const nextA = getTimedAnchorCurve((i - 1) / Math.max(1, Nsys - 1), edCurveImg, esCurveImg);
+          const priorStep = nextA.map((np, k) => ({ dx: np.x - prevA[k].x, dy: np.y - prevA[k].y }));
+          const res = trackMaterialFrameImg(sysGrays[i], sysGrays[i - 1], cols, rows, bwd[i], curVelBwd, priorStep, nextA, pxPerMm);
+          bwd[i - 1] = res.curve; curVelBwd = res.vel;
+        }
+
+        const sysTrackedImg = [];
+        for (let i = 0; i < Nsys; i++) {
+          const alpha = 0.5 * (1 - Math.cos(Math.PI * (i / Math.max(1, Nsys - 1))));
+          sysTrackedImg.push(fwd[i].map((fp, k) => ({ x: (1 - alpha) * fp.x + alpha * bwd[i][k].x, y: (1 - alpha) * fp.y + alpha * bwd[i][k].y })));
+        }
+
+        let fullFrames = [...sysFrames];
+        let fullTrackedImg = [...sysTrackedImg];
+        const esIdxInLoop = Nsys - 1;
+
+        if (step > 0 && esF + Math.max(6, Math.round(Nsys * 0.8)) < imgIds.length) {
+          const maxDiaEnd = Math.min(imgIds.length - 1, esF + Math.round(Nsys * 1.4));
+          const candStart = Math.min(maxDiaEnd, esF + Math.max(5, Math.round(Nsys * 0.7)));
+          let bestNextEd = null, bestErr = Infinity;
+          for (let f = candStart; f <= maxDiaEnd; f++) {
+            const gCand = await extractFrameGrayscale(ctxObj, imgIds, f);
+            let err = 0, cnt = 0;
+            for (let i = 0; i < sysGrays[0].length; i += 32) { err += Math.abs(gCand[i] - sysGrays[0][i]); cnt++; }
+            const meanDiff = err / Math.max(1, cnt);
+            if (meanDiff < bestErr) { bestErr = meanDiff; bestNextEd = f; }
           }
 
-          const closureDriftPx = (
-            Math.hypot(diaFwd[Ndia - 1][0].x - edCurveImg[0].x, diaFwd[Ndia - 1][0].y - edCurveImg[0].y) +
-            Math.hypot(diaFwd[Ndia - 1][36].x - edCurveImg[36].x, diaFwd[Ndia - 1][36].y - edCurveImg[36].y)
-          ) / 2;
+          if (bestNextEd !== null && bestNextEd > esF + 3 && bestErr < 18.0) {
+            const diaFrames = [];
+            for (let f = esF; f <= bestNextEd; f++) diaFrames.push(f);
+            const Ndia = diaFrames.length;
+            const diaGrays = [sysGrays[Nsys - 1]];
+            for (let d = 1; d < Ndia; d++) diaGrays.push(await extractFrameGrayscale(ctxObj, imgIds, diaFrames[d]));
 
-          if (closureDriftPx <= Math.max(14, 5.0 * pxPerMm)) {
-            for (let i = 1; i < Ndia; i++) {
-              const alpha = 0.5 * (1 - Math.cos(Math.PI * (i / Math.max(1, Ndia - 1))));
-              fullFrames.push(diaFrames[i]);
-              fullTrackedImg.push(diaFwd[i].map((dp, k) => ({
-                x: (1 - alpha) * dp.x + alpha * edCurveImg[k].x,
-                y: (1 - alpha) * dp.y + alpha * edCurveImg[k].y
-              })));
+            const diaFwd = [softEs.map(p => ({ ...p }))];
+            let velDiaF = softEs.map((sp, k) => ({ dx: (edCurveImg[k].x - sp.x) / Math.max(1, Ndia - 1), dy: (edCurveImg[k].y - sp.y) / Math.max(1, Ndia - 1) }));
+            for (let i = 0; i < Ndia - 1; i++) {
+              const prevA = getTimedAnchorCurve(i / Math.max(1, Ndia - 1), softEs, edCurveImg);
+              const nextA = getTimedAnchorCurve((i + 1) / Math.max(1, Ndia - 1), softEs, edCurveImg);
+              const priorStep = nextA.map((np, k) => ({ dx: np.x - prevA[k].x, dy: np.y - prevA[k].y }));
+              const res = trackMaterialFrameImg(diaGrays[i], diaGrays[i + 1], cols, rows, diaFwd[i], velDiaF, priorStep, nextA, pxPerMm);
+              diaFwd.push(res.curve); velDiaF = res.vel;
+            }
+
+            const closureDriftPx = (
+              Math.hypot(diaFwd[Ndia - 1][0].x - edCurveImg[0].x, diaFwd[Ndia - 1][0].y - edCurveImg[0].y) +
+              Math.hypot(diaFwd[Ndia - 1][36].x - edCurveImg[36].x, diaFwd[Ndia - 1][36].y - edCurveImg[36].y)
+            ) / 2;
+
+            if (closureDriftPx <= Math.max(14, 5.0 * pxPerMm)) {
+              for (let i = 1; i < Ndia; i++) {
+                const alpha = 0.5 * (1 - Math.cos(Math.PI * (i / Math.max(1, Ndia - 1))));
+                fullFrames.push(diaFrames[i]);
+                fullTrackedImg.push(diaFwd[i].map((dp, k) => ({
+                  x: (1 - alpha) * dp.x + alpha * edCurveImg[k].x,
+                  y: (1 - alpha) * dp.y + alpha * edCurveImg[k].y
+                })));
+              }
             }
           }
         }
-      }
 
-      const Ntotal = fullTrackedImg.length;
-      for (let pass = 0; pass < 2; pass++) {
-        for (let i = 1; i < Ntotal - 1; i++) {
-          if (i === esIdxInLoop) continue;
-          fullTrackedImg[i] = fullTrackedImg[i].map((p, k) => ({
-            x: 0.25 * fullTrackedImg[i - 1][k].x + 0.5 * p.x + 0.25 * fullTrackedImg[i + 1][k].x,
-            y: 0.25 * fullTrackedImg[i - 1][k].y + 0.5 * p.y + 0.25 * fullTrackedImg[i + 1][k].y
-          }));
+        const Ntotal = fullTrackedImg.length;
+        for (let pass = 0; pass < 2; pass++) {
+          for (let i = 1; i < Ntotal - 1; i++) {
+            if (i === esIdxInLoop) continue;
+            fullTrackedImg[i] = fullTrackedImg[i].map((p, k) => ({
+              x: 0.25 * fullTrackedImg[i - 1][k].x + 0.5 * p.x + 0.25 * fullTrackedImg[i + 1][k].x,
+              y: 0.25 * fullTrackedImg[i - 1][k].y + 0.5 * p.y + 0.25 * fullTrackedImg[i + 1][k].y
+            }));
+          }
         }
-      }
 
-      v.frameList = fullFrames;
-      v.esIdxInLoop = esIdxInLoop;
-      v.trackedFramesScreen = fullTrackedImg.map(curve => curve.map(p => imgToScreen(p.x, p.y)));
+        v.frameList = fullFrames;
+        v.esIdxInLoop = esIdxInLoop;
+        v.trackedFramesScreen = fullTrackedImg.map(curve => curve.map(p => imgToScreen(p.x, p.y)));
 
-      const segLenEd = new Array(6).fill(0);
-      for (let s = 0; s < 6; s++) {
-        for (let k = s * 6; k < (s + 1) * 6; k++) segLenEd[s] += Math.hypot(edCurveImg[k + 1].x - edCurveImg[k].x, edCurveImg[k + 1].y - edCurveImg[k].y);
-      }
-      const totalEd = segLenEd.reduce((a, b) => a + b, 0);
-
-      const segCurves = Array.from({ length: 6 }, () => [0]);
-      const glsCurve = [0];
-      for (let i = 1; i < Ntotal; i++) {
-        let totLen = 0;
+        const segLenEd = new Array(6).fill(0);
         for (let s = 0; s < 6; s++) {
-          let len = 0;
-          for (let k = s * 6; k < (s + 1) * 6; k++) len += Math.hypot(fullTrackedImg[i][k + 1].x - fullTrackedImg[i][k].x, fullTrackedImg[i][k + 1].y - fullTrackedImg[i][k].y);
-          totLen += len;
-          segCurves[s].push(((len - segLenEd[s]) / segLenEd[s]) * 100);
+          for (let k = s * 6; k < (s + 1) * 6; k++) segLenEd[s] += Math.hypot(edCurveImg[k + 1].x - edCurveImg[k].x, edCurveImg[k + 1].y - edCurveImg[k].y);
         }
-        glsCurve.push(((totLen - totalEd) / totalEd) * 100);
+        const totalEd = segLenEd.reduce((a, b) => a + b, 0);
+
+        const segCurves = Array.from({ length: 6 }, () => [0]);
+        const glsCurve = [0];
+        for (let i = 1; i < Ntotal; i++) {
+          let totLen = 0;
+          for (let s = 0; s < 6; s++) {
+            let len = 0;
+            for (let k = s * 6; k < (s + 1) * 6; k++) len += Math.hypot(fullTrackedImg[i][k + 1].x - fullTrackedImg[i][k].x, fullTrackedImg[i][k + 1].y - fullTrackedImg[i][k].y);
+            totLen += len;
+            segCurves[s].push(((len - segLenEd[s]) / segLenEd[s]) * 100);
+          }
+          glsCurve.push(((totLen - totalEd) / totalEd) * 100);
+        }
+
+        const segEs = segCurves.map(arr => arr[esIdxInLoop]);
+        const esGls = glsCurve[esIdxInLoop];
+        v.segPeakStrains = segEs; v.segCurves = segCurves; v.glsPeak = esGls; v.glsCurve = glsCurve;
+
+        drawnShapes = drawnShapes.filter(s => s.tag !== `strain${viewKey}_tracked`);
+        drawnShapes.push({
+          type: 'strain_band', subType: 'strain_tracked', tag: `strain${viewKey}_tracked`, itemId: `strain_${viewKey}`,
+          loc: v.edLoc, frameIndex: edF,
+          thickMm, cmPerPixel: scale, visible: true, pts: v.trackedFramesScreen[esIdxInLoop].map(p => ({ ...p })),
+          segStrains: segEs, progress: 1.0, color: '#30d158', fillColor: 'rgba(220, 38, 38, 0.30)'
+        });
+
+        updateStrainLabels(viewKey);
+        syncStrainViewToSimpsonEF(viewKey);
+
+        const cycleTag = Ntotal > Nsys ? 'Full R-R' : 'ED→ES';
+        const segSummaryHtml = v.segNames.map((nm, idx) => `• ${nm}: <strong>${segEs[idx].toFixed(1)}%</strong>`).join('<br>');
+        const globalSummary = computeGlobalStrainSummary();
+        const ef = computeEFMetrics();
+        let efLine = '';
+        if (ef.efBiDisk !== null) efLine = `<br>Biplane EF: <strong>${ef.efBiDisk.toFixed(1)}%</strong> (${ef.edvBiDisk.toFixed(0)}/${ef.esvBiDisk.toFixed(0)} mL)`;
+        else if (viewKey === '4c' && ef.ef4Disk !== null) efLine = `<br>4C EF: <strong>${ef.ef4Disk.toFixed(1)}%</strong> (${volStore.edv4.volDisk.toFixed(0)}/${volStore.esv4.volDisk.toFixed(0)} mL)`;
+        else if (viewKey === '2c' && ef.ef2Disk !== null) efLine = `<br>2C EF: <strong>${ef.ef2Disk.toFixed(1)}%</strong> (${volStore.edv2.volDisk.toFixed(0)}/${volStore.esv2.volDisk.toFixed(0)} mL)`;
+
+        const html = `<strong style="color:#ff375f;">${v.title} GLS: ${esGls.toFixed(1)}%</strong> <span style="color:#8e8e93;">(${cycleTag})</span><br>${segSummaryHtml}${globalSummary.htmlLine}${efLine}`;
+        upsertMeasItem({
+          id: `strain_${viewKey}`, kind: 'strain', tag: viewKey, loc: v.edLoc,
+          label: `${v.title} ${esGls.toFixed(1)}%`, color: '#ff375f',
+          summaryHtml: html, plainText: `${v.title} GLS: ${esGls.toFixed(1)}% (${v.segNames.map((nm, i) => `${nm}: ${segEs[i].toFixed(1)}%`).join(', ')})`
+        });
+        st(html);
+
+        startStrainLoop(viewKey, fullFrames, v.trackedFramesScreen, thickScreenPx, esIdxInLoop);
+      } catch (err) {
+        st(`⚠️ Tracking error: ${err?.message || 'Unable to read cine frames'}`);
       }
-
-      const segEs = segCurves.map(arr => arr[esIdxInLoop]);
-      const esGls = glsCurve[esIdxInLoop];
-      v.segPeakStrains = segEs; v.segCurves = segCurves; v.glsPeak = esGls; v.glsCurve = glsCurve;
-
-      drawnShapes = drawnShapes.filter(s => s.tag !== `strain${viewKey}_tracked`);
-      drawnShapes.push({
-        type: 'strain_band', subType: 'strain_tracked', tag: `strain${viewKey}_tracked`, itemId: `strain_${viewKey}`,
-        loc: v.edLoc, frameIndex: edF,
-        thickMm, cmPerPixel: scale, visible: true, pts: v.trackedFramesScreen[esIdxInLoop].map(p => ({ ...p })),
-        segStrains: segEs, progress: 1.0, color: '#30d158', fillColor: 'rgba(220, 38, 38, 0.30)'
-      });
-
-      updateStrainLabels(viewKey);
-      syncStrainViewToSimpsonEF(viewKey);
-
-      const cycleTag = Ntotal > Nsys ? 'Full R-R' : 'ED→ES';
-      const segSummaryHtml = v.segNames.map((nm, idx) => `• ${nm}: <strong>${segEs[idx].toFixed(1)}%</strong>`).join('<br>');
-      const globalSummary = computeGlobalStrainSummary();
-      const ef = computeEFMetrics();
-      let efLine = '';
-      if (ef.efBiDisk !== null) efLine = `<br>Biplane EF: <strong>${ef.efBiDisk.toFixed(1)}%</strong> (${ef.edvBiDisk.toFixed(0)}/${ef.esvBiDisk.toFixed(0)} mL)`;
-      else if (viewKey === '4c' && ef.ef4Disk !== null) efLine = `<br>4C EF: <strong>${ef.ef4Disk.toFixed(1)}%</strong> (${volStore.edv4.volDisk.toFixed(0)}/${volStore.esv4.volDisk.toFixed(0)} mL)`;
-      else if (viewKey === '2c' && ef.ef2Disk !== null) efLine = `<br>2C EF: <strong>${ef.ef2Disk.toFixed(1)}%</strong> (${volStore.edv2.volDisk.toFixed(0)}/${volStore.esv2.volDisk.toFixed(0)} mL)`;
-
-      const html = `<strong style="color:#ff375f;">${v.title} GLS: ${esGls.toFixed(1)}%</strong> <span style="color:#8e8e93;">(${cycleTag})</span><br>${segSummaryHtml}${globalSummary.htmlLine}${efLine}`;
-      upsertMeasItem({
-        id: `strain_${viewKey}`, kind: 'strain', tag: viewKey, loc: v.edLoc,
-        label: `${v.title} ${esGls.toFixed(1)}%`, color: '#ff375f',
-        summaryHtml: html, plainText: `${v.title} GLS: ${esGls.toFixed(1)}% (${v.segNames.map((nm, i) => `${nm}: ${segEs[i].toFixed(1)}%`).join(', ')})`
-      });
-      st(html);
-
-      startStrainLoop(viewKey, fullFrames, v.trackedFramesScreen, thickScreenPx, ctxObj, esIdxInLoop);
     }
 
     function computeGlobalStrainSummary() {
@@ -2368,14 +2488,11 @@
     ['4c', '2c', '3c'].forEach(vk => {
       document.getElementById(`lblStrain${vk}`).onclick = async (e) => {
         e.stopPropagation();
-        // If actively tracing this view, clicking the parameter name finishes & closes the trace
         if ((mode === `strain_${vk}_ed` || mode === `strain_${vk}_es`) && pts.length > 2) {
           await finishActiveTrace();
           return;
         }
-        if (mode !== 'off') {
-          disableMeasurements();
-        }
+        if (mode !== 'off') disableMeasurements();
         const v = strainStore[vk];
         if (v.glsPeak !== null) {
           st(`<strong style="color:#ff375f;">${v.title} GLS: ${v.glsPeak.toFixed(1)}%</strong><br>` + v.segNames.map((nm, i) => `• ${nm}: <strong>${v.segPeakStrains[i].toFixed(1)}%</strong>`).join('<br>'));
@@ -2384,13 +2501,13 @@
         }
       };
       document.getElementById(`btnStrain${vk}Ed`).onclick = (e) => {
-        e.stopPropagation(); clickOsimisPause(); stopStrainLoop();
+        e.stopPropagation(); triggerViewerPause(); stopStrainLoop();
         mode = `strain_${vk}_ed`;
         drawnShapes.forEach(s => { if (s.tag === `strain${vk}_es`) s.visible = false; });
         setActiveButton(`btnStrain${vk}Ed`, `${strainStore[vk].title} ED: Click 1. Left Annulus → 2. Right Annulus → 3. Apex.`);
       };
       document.getElementById(`btnStrain${vk}Es`).onclick = (e) => {
-        e.stopPropagation(); clickOsimisPause(); stopStrainLoop();
+        e.stopPropagation(); triggerViewerPause(); stopStrainLoop();
         mode = `strain_${vk}_es`;
         drawnShapes.forEach(s => { if (s.tag === `strain${vk}_ed`) s.visible = false; });
         setActiveButton(`btnStrain${vk}Es`, `${strainStore[vk].title} ES: Scroll to ES frame, then click 1. Left Annulus → 2. Right Annulus → 3. Apex.`);
@@ -2579,7 +2696,6 @@
             summaryHtml: html, plainText: `${tag.toUpperCase()}: 20-Disk ${e.volDisk.toFixed(1)} mL | A-L ${e.volAreaLen.toFixed(1)} mL`
           });
 
-          // Automatically finish & return to Pan/Scroll once both Area and Length are completed
           if (autoFinishWhenComplete && mode !== 'adjust' && mode !== 'off') {
             disableMeasurements(html + `<br><span style="color:#30d158;">✓ Saved & switched to Pan / Scroll.</span>`);
           } else {
@@ -2726,7 +2842,6 @@
       renderMeasItemsBar(); redrawCanvas(); st(`Cleared ${tag.toUpperCase()}.`);
     }
 
-    // Clicking Parameter Name closes/finishes active trace or saves & exits to Pan/Scroll
     ['edv4', 'esv4', 'edv2', 'esv2', 'atrial'].forEach(t => {
       const cap = t.charAt(0).toUpperCase() + t.slice(1);
       document.getElementById(`lbl${cap}`).onclick = async (e) => {
@@ -2745,11 +2860,11 @@
       };
       document.getElementById(`btnClear${cap}`).onclick = (e) => { e.stopPropagation(); clearParameter(t); };
       document.getElementById(`btn${cap}Area`).onclick = async (e) => {
-        e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
+        e.stopPropagation(); triggerViewerPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
         mode = `${t}_area`; setActiveButton(`btn${cap}Area`, `${t.toUpperCase()} Area: Click border, then click "${t.toUpperCase()}", double-click, or scroll wheel to finish.`);
       };
       document.getElementById(`btn${cap}Len`).onclick = async (e) => {
-        e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
+        e.stopPropagation(); triggerViewerPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
         mode = `${t}_length`; setActiveButton(`btn${cap}Len`, `${t.toUpperCase()} Length: Click 2 points (annulus to apex).`);
       };
     });
@@ -2763,27 +2878,27 @@
     document.getElementById('btnClearTcalib').onclick = (e) => { e.stopPropagation(); calibs.time = []; activeCalibIds.time = null; drawnShapes = drawnShapes.filter(s => s.subType !== 'time_calib'); renderCalibChips(); redrawCanvas(); st("Time overrides cleared."); };
 
     document.getElementById('btnOff').onclick = (e) => { e.stopPropagation(); disableMeasurements(); };
-    document.getElementById('btnAdjustDots').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'adjust'; setActiveButton('btnAdjustDots', "Move Mode: Select a parameter to jump to its exact image & frame."); };
-    document.getElementById('btnCalib').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'calibration'; setActiveButton('btnCalib', "Distance Override: Click 2 ends of scale bar (default 3.0 cm)."); };
-    document.getElementById('btnVtiCalib').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'vti_calibration'; setActiveButton('btnVtiCalib', "Velocity Override: Click Baseline, then velocity tick."); };
-    document.getElementById('btnTimeCalib').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'time_calibration'; setActiveButton('btnTimeCalib', "Time Override: Click 2 points across known time span."); };
+    document.getElementById('btnAdjustDots').onclick = (e) => { e.stopPropagation(); triggerViewerPause(); stopStrainLoop(); mode = 'adjust'; setActiveButton('btnAdjustDots', "Move Mode: Select a parameter to jump to its exact image & frame."); };
+    document.getElementById('btnCalib').onclick = (e) => { e.stopPropagation(); triggerViewerPause(); stopStrainLoop(); mode = 'calibration'; setActiveButton('btnCalib', "Distance Override: Click 2 ends of scale bar (default 3.0 cm)."); };
+    document.getElementById('btnVtiCalib').onclick = (e) => { e.stopPropagation(); triggerViewerPause(); stopStrainLoop(); mode = 'vti_calibration'; setActiveButton('btnVtiCalib', "Velocity Override: Click Baseline, then velocity tick."); };
+    document.getElementById('btnTimeCalib').onclick = (e) => { e.stopPropagation(); triggerViewerPause(); stopStrainLoop(); mode = 'time_calibration'; setActiveButton('btnTimeCalib', "Time Override: Click 2 points across known time span."); };
 
     document.getElementById('btnLine').onclick = async (e) => {
       e.stopPropagation();
       if (mode === 'line') { disableMeasurements("✓ Closed Line Distance & switched to Pan / Scroll."); return; }
-      clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
+      triggerViewerPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
       mode = 'line'; setActiveButton('btnLine', "Line Distance: Click 2 points (or click Line Distance again / scroll to finish).");
     };
     document.getElementById('btnVmax').onclick = async (e) => {
       e.stopPropagation();
       if (mode === 'vmax') { disableMeasurements("✓ Closed Vmax & switched to Pan / Scroll."); return; }
-      clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
+      triggerViewerPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
       mode = 'vmax'; setActiveButton('btnVmax', "Vmax: Click Baseline → Peak.");
     };
     document.getElementById('btnPht').onclick = async (e) => {
       e.stopPropagation();
       if (mode === 'pht' || mode === 'pht_peak' || mode === 'pht_slope') { disableMeasurements("✓ Closed PHT & switched to Pan / Scroll."); return; }
-      clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
+      triggerViewerPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
       drawnShapes = drawnShapes.filter(s => s.tag !== 'pht'); measItems = measItems.filter(m => m.kind !== 'pht'); phtData = null;
       mode = 'pht_peak'; renderMeasItemsBar(); setActiveButton('btnPht', "PHT 1/2: Click Vmax peak → X-axis baseline.");
     };
@@ -2794,7 +2909,7 @@
         disableMeasurements("✓ Finished VTI & switched to Pan / Scroll.");
         return;
       }
-      clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
+      triggerViewerPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
       mode = 'vti'; setActiveButton('btnVti', "Doppler VTI: Trace envelope, then click Doppler VTI Trace, double-click, or scroll to finish.");
     };
 
@@ -2833,8 +2948,8 @@
 
     document.getElementById('closeHud').onclick = (e) => {
       e.stopPropagation(); stopStrainLoop(); clearTimeout(autoPlayCheckTimer); clearTimeout(silentSyncTimer);
-      document.removeEventListener('keydown', onOsimisKeyNav, true);
-      document.removeEventListener('click', onOsimisThumbClick, true);
+      document.removeEventListener('keydown', onViewerKeyNav, true);
+      document.removeEventListener('click', onViewerThumbClick, true);
       document.removeEventListener('cornerstoneimagerendered', onCornerstoneImageRendered, true);
       container.remove();
     };
@@ -3116,7 +3231,6 @@
       finishActiveTrace();
     };
 
-    // Mouse-Wheel Auto-Save & Immediate Switch to Pan / Scroll
     canvas.addEventListener('wheel', async (e) => {
       if (mode === 'off' || mode === 'adjust') return;
       const pr = hudPanel.getBoundingClientRect();
