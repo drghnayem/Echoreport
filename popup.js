@@ -244,9 +244,9 @@
           <button id="btnStopStrainLoop" class="em-btn full stop-loop" style="display:none;">⏹ Stop Strain Cine Loop</button>
           <button id="btnFinishTrace" class="em-btn full finish" style="display:none;">✓ Finish Trace</button>
 
-          <!-- Single-Parameter Focus Selector (Move Mode Only) -->
+          <!-- Single-Parameter Focus Selector (Move Mode Only - Auto-Jumps to Image & Frame) -->
           <div id="adjustFocusBar" class="em-card" style="display:none;border-color:rgba(255,159,10,0.45);">
-            <div class="em-card-label" style="color:#ffd60a;">Select Contour (Live Recalculation)</div>
+            <div class="em-card-label" style="color:#ffd60a;">Select Parameter (Auto-Jumps to Image & Frame)</div>
             <div id="adjustFocusChips" class="em-chips"></div>
           </div>
 
@@ -268,35 +268,35 @@
               </div>
 
               <div class="em-row">
-                <button id="lblAtrial" class="em-row-title">Atrial Vol</button>
+                <button id="lblAtrial" class="em-row-title" title="Click to finish & save Atrial Volume">Atrial Vol</button>
                 <button id="btnAtrialArea" class="em-btn tool-btn">Area</button>
                 <button id="btnAtrialLen" class="em-btn tool-btn">Len</button>
                 <button id="btnClearAtrial" class="em-btn x" title="Clear Atrial">×</button>
               </div>
 
               <div class="em-row">
-                <button id="lblEdv4" class="em-row-title">EDV 4C</button>
+                <button id="lblEdv4" class="em-row-title" title="Click to finish & save EDV 4C">EDV 4C</button>
                 <button id="btnEdv4Area" class="em-btn tool-btn">Area</button>
                 <button id="btnEdv4Len" class="em-btn tool-btn">Len</button>
                 <button id="btnClearEdv4" class="em-btn x" title="Clear EDV 4C">×</button>
               </div>
 
               <div class="em-row">
-                <button id="lblEsv4" class="em-row-title">ESV 4C</button>
+                <button id="lblEsv4" class="em-row-title" title="Click to finish & save ESV 4C">ESV 4C</button>
                 <button id="btnEsv4Area" class="em-btn tool-btn">Area</button>
                 <button id="btnEsv4Len" class="em-btn tool-btn">Len</button>
                 <button id="btnClearEsv4" class="em-btn x" title="Clear ESV 4C">×</button>
               </div>
 
               <div class="em-row">
-                <button id="lblEdv2" class="em-row-title">EDV 2C</button>
+                <button id="lblEdv2" class="em-row-title" title="Click to finish & save EDV 2C">EDV 2C</button>
                 <button id="btnEdv2Area" class="em-btn tool-btn">Area</button>
                 <button id="btnEdv2Len" class="em-btn tool-btn">Len</button>
                 <button id="btnClearEdv2" class="em-btn x" title="Clear EDV 2C">×</button>
               </div>
 
               <div class="em-row">
-                <button id="lblEsv2" class="em-row-title">ESV 2C</button>
+                <button id="lblEsv2" class="em-row-title" title="Click to finish & save ESV 2C">ESV 2C</button>
                 <button id="btnEsv2Area" class="em-btn tool-btn">Area</button>
                 <button id="btnEsv2Len" class="em-btn tool-btn">Len</button>
                 <button id="btnClearEsv2" class="em-btn x" title="Clear ESV 2C">×</button>
@@ -340,7 +340,7 @@
               </div>
 
               <div class="em-row">
-                <button id="lblStrain4c" class="em-row-title">A4C</button>
+                <button id="lblStrain4c" class="em-row-title" title="Click to finish & close A4C trace">A4C</button>
                 <button id="btnStrain4cEd" class="em-btn tool-btn">ED</button>
                 <button id="btnStrain4cEs" class="em-btn tool-btn">ES</button>
                 <button id="btnStrain4cTrack" class="em-btn track">Track</button>
@@ -348,7 +348,7 @@
               </div>
 
               <div class="em-row">
-                <button id="lblStrain2c" class="em-row-title">A2C</button>
+                <button id="lblStrain2c" class="em-row-title" title="Click to finish & close A2C trace">A2C</button>
                 <button id="btnStrain2cEd" class="em-btn tool-btn">ED</button>
                 <button id="btnStrain2cEs" class="em-btn tool-btn">ES</button>
                 <button id="btnStrain2cTrack" class="em-btn track">Track</button>
@@ -356,7 +356,7 @@
               </div>
 
               <div class="em-row">
-                <button id="lblStrain3c" class="em-row-title">A3C</button>
+                <button id="lblStrain3c" class="em-row-title" title="Click to finish & close A3C trace">A3C</button>
                 <button id="btnStrain3cEd" class="em-btn tool-btn">ED</button>
                 <button id="btnStrain3cEs" class="em-btn tool-btn">ES</button>
                 <button id="btnStrain3cTrack" class="em-btn track">Track</button>
@@ -412,7 +412,7 @@
           </div>
 
           <!-- Live Console Output -->
-          <div id="hudOutput" class="em-output">Ready. Calibration syncs automatically as you scroll.</div>
+          <div id="hudOutput" class="em-output">Ready. Scroll mouse wheel anytime to save & pan frames.</div>
 
           <!-- Footer Controls -->
           <div class="em-footer-actions">
@@ -543,7 +543,119 @@
     document.addEventListener('click', onOsimisThumbClick, true);
 
     // =========================================================================
-    // 2. HANDS-FREE CONTINUOUS AUTO-CALIBRATION ENGINE
+    // 2. CROSS-VIEWER STUDY / IMAGE & FRAME NAVIGATION CONTROLLER (OHIF + OSIMIS)
+    // =========================================================================
+    function extractSeriesIdentity(ctxObj) {
+      if (!ctxObj) return { imageBaseId: '', seriesInstanceUid: '', frameIndex: 0 };
+      const rawId = String(ctxObj.imgId || '');
+      const frameIndex = typeof ctxObj.getCurrentImageIdIndex === 'function' ? ctxObj.getCurrentImageIdIndex() : 0;
+
+      if (ctxObj.engine === 'osimis') {
+        // Orthanc imageId format: "orthanc:<uuid>:<frame>" or "<uuid>:<frame>" or "wadouri:...?frame=<n>"
+        const baseNoFrame = rawId.replace(/:\d+$/, '').replace(/([?&]frame=)\d+/i, '$10');
+        const uuidMatch = rawId.match(/[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}-[a-f0-9]{8}/i);
+        return {
+          engine: 'osimis',
+          imageBaseId: baseNoFrame,
+          seriesInstanceUid: uuidMatch ? uuidMatch[0] : baseNoFrame,
+          frameIndex
+        };
+      }
+
+      // OHIF / Cornerstone3D: strip frame query param and read SeriesInstanceUID from metadata
+      const baseNoFrame = rawId.replace(/([?&]frame=)\d+/i, '$11');
+      const seriesUid = String(
+        ctxObj.metaInstance?.SeriesInstanceUID ||
+        ctxObj.metaInstance?.['0020000E'] ||
+        baseNoFrame
+      );
+      return {
+        engine: 'ohif',
+        imageBaseId: baseNoFrame,
+        seriesInstanceUid: seriesUid,
+        frameIndex
+      };
+    }
+
+    async function navigateToSavedLocation(loc) {
+      if (!loc) return;
+      clickOsimisPause();
+      const ctxObj = getActiveCornerstoneContext();
+      if (!ctxObj) return;
+
+      const curLoc = extractSeriesIdentity(ctxObj);
+      const isDifferentSeries =
+        (loc.seriesInstanceUid && curLoc.seriesInstanceUid && loc.seriesInstanceUid !== curLoc.seriesInstanceUid) ||
+        (loc.imageBaseId && curLoc.imageBaseId && loc.imageBaseId !== curLoc.imageBaseId);
+
+      if (isDifferentSeries) {
+        if (ctxObj.engine === 'osimis') {
+          // 1) Try clicking matching series thumbnail in Osimis left series strip
+          const targetUuid = loc.seriesInstanceUid;
+          let switched = false;
+          if (targetUuid) {
+            const thumbs = Array.from(document.querySelectorAll('.wvSerieslist__seriesItem, .series-thumbnail, [ng-click*="selectSeries"], [ng-click*="loadSeries"]'));
+            const matchThumb = thumbs.find(el => {
+              const html = el.outerHTML || '';
+              const ngScope = window.angular && window.angular.element(el).scope?.();
+              const scopeStr = ngScope ? JSON.stringify({ s: ngScope.series?.id, i: ngScope.series?.instances?.[0] }) : '';
+              return html.includes(targetUuid) || scopeStr.includes(targetUuid);
+            });
+            if (matchThumb) {
+              matchThumb.click();
+              switched = true;
+            }
+          }
+
+          // 2) Direct Cornerstone image load fallback for Osimis
+          if (!switched && loc.imageBaseId && ctxObj.cs && ctxObj.el) {
+            const targetFrame = loc.frameIndex != null ? loc.frameIndex : 0;
+            const targetImgId = `${loc.imageBaseId}:${targetFrame}`;
+            try {
+              const loadedImg = await ctxObj.cs.loadAndCacheImage(targetImgId);
+              ctxObj.cs.displayImage(ctxObj.el, loadedImg);
+              const st = ctxObj.cs.getToolState && ctxObj.cs.getToolState(ctxObj.el, 'stack');
+              if (st?.data?.[0]) {
+                st.data[0].currentImageIdIndex = targetFrame;
+              }
+              return;
+            } catch (_) {}
+          }
+
+          // Wait briefly for series load, then seek exact frame
+          await new Promise(r => setTimeout(r, 260));
+          const refreshedCtx = getActiveCornerstoneContext();
+          if (refreshedCtx && loc.frameIndex != null && typeof refreshedCtx.setImageIdIndex === 'function') {
+            refreshedCtx.setImageIdIndex(loc.frameIndex);
+          }
+          return;
+        } else {
+          // OHIF: find matching series thumbnail in left study browser & click it
+          const targetUid = loc.seriesInstanceUid;
+          if (targetUid) {
+            const ohifThumbs = Array.from(document.querySelectorAll('[data-cy*="thumbnail"], .series-thumbnail, [id*="thumbnail"]'));
+            const match = ohifThumbs.find(el => (el.id || '').includes(targetUid) || (el.outerHTML || '').includes(targetUid));
+            if (match) {
+              match.click();
+              await new Promise(r => setTimeout(r, 280));
+            }
+          }
+          const refreshedOhif = getActiveCornerstoneContext();
+          if (refreshedOhif && loc.frameIndex != null && typeof refreshedOhif.setImageIdIndex === 'function') {
+            refreshedOhif.setImageIdIndex(loc.frameIndex);
+          }
+          return;
+        }
+      }
+
+      // Same series/image: jump directly to saved frame index
+      if (loc.frameIndex != null && typeof ctxObj.setImageIdIndex === 'function') {
+        ctxObj.setImageIdIndex(loc.frameIndex);
+      }
+    }
+
+    // =========================================================================
+    // 3. HANDS-FREE CONTINUOUS AUTO-CALIBRATION ENGINE
     // =========================================================================
     const regionsCacheByUuid = new Map();
     let lastSyncedImageKey = null;
@@ -708,7 +820,7 @@
       redrawCanvas();
     }
 
-    function startStrainLoop(viewKey, frameList, framesScreen, thickScreenPx, vp, esIdxInLoop) {
+    function startStrainLoop(viewKey, frameList, framesScreen, thickScreenPx, ctxObj, esIdxInLoop) {
       clickOsimisPause();
       stopStrainLoop();
       if (!frameList || frameList.length === 0 || !framesScreen || framesScreen.length === 0) return;
@@ -718,22 +830,21 @@
         viewKey, frameList, framesScreen,
         segCurves: v ? v.segCurves : null,
         esIdxInLoop: esIdxInLoop || Math.max(1, frameList.length - 1),
-        thickScreenPx, idx: 0, vp
+        thickScreenPx, idx: 0, ctxObj
       };
       stopStrainLoopBtn.style.display = 'block';
       canvas.style.pointerEvents = 'none';
 
       activeLoopTimer = setInterval(() => {
         if (!activeLoopState || !document.getElementById('echomeasure-hud-root')) { stopStrainLoop(); return; }
-        const { frameList: fList, framesScreen: fPts, segCurves, esIdxInLoop: esIdx, thickScreenPx: tPx, vp: viewport } = activeLoopState;
+        const { frameList: fList, framesScreen: fPts, segCurves, esIdxInLoop: esIdx, thickScreenPx: tPx, ctxObj: cObj } = activeLoopState;
         const curIdx = activeLoopState.idx;
-        // Systolic thickening phase (0 -> esIdx) then diastolic relaxation back to 0
         const progress = curIdx <= esIdx
           ? (curIdx / Math.max(1, esIdx))
           : Math.max(0, 1 - ((curIdx - esIdx) / Math.max(1, fList.length - 1 - esIdx)));
 
-        if (viewport && typeof viewport.setImageIdIndex === 'function') {
-          viewport.setImageIdIndex(fList[curIdx]);
+        if (cObj && typeof cObj.setImageIdIndex === 'function') {
+          cObj.setImageIdIndex(fList[curIdx]);
         }
         const frameSegStrains = segCurves ? segCurves.map(arr => arr[curIdx] ?? 0) : null;
         ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -755,10 +866,10 @@
       finishTraceBtn.style.display = (isTraceMode && pts.length > 2) ? 'block' : 'none';
     }
 
-    function disableMeasurements() {
+    function disableMeasurements(customStatusMsg = null) {
       stopStrainLoop();
       mode = 'off';
-      setActiveButton('btnOff', "Pan mode active. Calibration syncs automatically.");
+      setActiveButton('btnOff', customStatusMsg || "Pan / Scroll active. Calibration syncs automatically.");
     }
 
     minimizeBtn.onclick = (e) => {
@@ -810,7 +921,7 @@
 
     function createEmptyStrainView(viewKey, title, segNames) {
       return {
-        viewKey, title, segNames, edFrame: null, esFrame: null,
+        viewKey, title, segNames, edFrame: null, esFrame: null, edLoc: null, esLoc: null,
         edPtsScreen: null, esPtsScreen: null, edScaleCmPerPx: null, esScaleCmPerPx: null,
         trackedFramesScreen: null, frameList: null, esIdxInLoop: null,
         segPeakStrains: null, segCurves: null, glsPeak: null, glsCurve: null, thickMm: 3.0
@@ -861,7 +972,7 @@
       });
       if (!activeEntry) activeEntry = enabled[enabled.length - 1];
 
-      // Osimis / Legacy Cornerstone
+      // BRANCH A: Osimis WebViewer / Legacy Cornerstone
       if (activeEntry && activeEntry.image && activeEntry.viewport && typeof activeEntry.viewport.scale === 'number') {
         const el = activeEntry.element;
         const csCanvas = el.querySelector('canvas') || activeEntry.canvas;
@@ -900,16 +1011,65 @@
           return { x: (sx - originX) * imgPxPerCssPxX, y: (sy - originY) * imgPxPerCssPxY };
         }
 
+        // Unified Osimis Multi-Frame Stack Controller
+        let stackIds = [];
+        let curIdx = 0;
+        try {
+          const stackTool = cs.getToolState && cs.getToolState(el, 'stack');
+          if (stackTool && stackTool.data && stackTool.data[0] && Array.isArray(stackTool.data[0].imageIds)) {
+            stackIds = stackTool.data[0].imageIds;
+            curIdx = Number(stackTool.data[0].currentImageIdIndex) || 0;
+          }
+        } catch (_) {}
+
+        if (stackIds.length < 2) {
+          const slider = document.querySelector('input[type="range"], .wv-cine-slider, .timeline-slider');
+          const maxSlider = slider ? Number(slider.max || 0) : 0;
+          const colonMatch = String(img.imageId || '').match(/^(.*):(\d+)$/);
+          const queryMatch = String(img.imageId || '').match(/^(.*[?&]frame=)(\d+)(.*)$/i);
+          if (colonMatch) {
+            const total = Math.max(maxSlider + 1, Number(colonMatch[2]) + 1, 2);
+            curIdx = Number(colonMatch[2]);
+            stackIds = Array.from({ length: total }, (_, i) => `${colonMatch[1]}:${i}`);
+          } else if (queryMatch) {
+            const startZero = slider && Number(slider.min) === 0;
+            const total = Math.max(maxSlider + (startZero ? 1 : 0), Number(queryMatch[2]), 2);
+            curIdx = Number(queryMatch[2]) - (startZero ? 0 : 1);
+            stackIds = Array.from({ length: total }, (_, i) => `${queryMatch[1]}${i + (startZero ? 0 : 1)}${queryMatch[3]}`);
+          }
+        }
+
+        const getImageIds = () => stackIds;
+        const getCurrentImageIdIndex = () => {
+          try {
+            const st = cs.getToolState && cs.getToolState(el, 'stack');
+            if (st?.data?.[0]?.currentImageIdIndex != null) return Number(st.data[0].currentImageIdIndex);
+          } catch (_) {}
+          const cm = String(activeEntry.image?.imageId || '').match(/:(\d+)$/);
+          return cm ? Number(cm[1]) : curIdx;
+        };
+        const setImageIdIndex = (targetIdx) => {
+          if (!stackIds[targetIdx]) return;
+          try {
+            const st = cs.getToolState && cs.getToolState(el, 'stack');
+            if (st?.data?.[0]) st.data[0].currentImageIdIndex = targetIdx;
+          } catch (_) {}
+          cs.loadAndCacheImage(stackIds[targetIdx]).then(loadedImg => {
+            cs.displayImage(el, loadedImg);
+          }).catch(() => {});
+        };
+
         const rowSpacingMm = Number(img.rowPixelSpacing) || null;
         const colSpacingMm = Number(img.columnPixelSpacing) || rowSpacingMm;
         return {
           engine: 'osimis', cs, el, vp, img, imgId: img.imageId || '',
           metaInstance: { Columns: cols, Rows: rows, PixelSpacing: rowSpacingMm ? [rowSpacingMm, colSpacingMm] : null },
-          regions: [], vpRect, cols, rows, imgPxPerCssPxX, imgPxPerCssPxY, imgToScreen, screenToImg
+          regions: [], vpRect, cols, rows, imgPxPerCssPxX, imgPxPerCssPxY, imgToScreen, screenToImg,
+          getImageIds, getCurrentImageIdIndex, setImageIdIndex
         };
       }
 
-      // OHIF / Cornerstone3D
+      // BRANCH B: OHIF / Cornerstone3D
       const vp = activeEntry.viewport;
       if (!vp) return null;
       const imgId = typeof vp.getCurrentImageId === 'function' ? vp.getCurrentImageId() : vp.image?.imageId;
@@ -963,7 +1123,15 @@
       }
       function screenToImg(sx, sy) { return { x: (sx - originX) * imgPxPerCssPxX, y: (sy - originY) * imgPxPerCssPxY }; }
 
-      return { engine: 'ohif', cs, vp, imgId, metaInstance, regions, vpRect, cols, rows, imgPxPerCssPxX, imgPxPerCssPxY, imgToScreen, screenToImg };
+      const getImageIds = () => (typeof vp.getImageIds === 'function' ? vp.getImageIds() : []);
+      const getCurrentImageIdIndex = () => (typeof vp.getCurrentImageIdIndex === 'function' ? vp.getCurrentImageIdIndex() : 0);
+      const setImageIdIndex = (idx) => { if (typeof vp.setImageIdIndex === 'function') vp.setImageIdIndex(idx); };
+
+      return {
+        engine: 'ohif', cs, vp, imgId, metaInstance, regions, vpRect, cols, rows,
+        imgPxPerCssPxX, imgPxPerCssPxY, imgToScreen, screenToImg,
+        getImageIds, getCurrentImageIdIndex, setImageIdIndex
+      };
     }
 
     function normalizeUltrasoundRegions(rawSeq) {
@@ -1061,14 +1229,21 @@
         const dot = document.createElement('span'); dot.style.cssText = `width:6px;height:6px;border-radius:50%;background:${item.color};`;
         const lbl = document.createElement('span'); lbl.textContent = item.label;
         chip.appendChild(dot); chip.appendChild(lbl);
-        chip.onclick = (e) => { e.stopPropagation(); selectedItemId = item.id; renderMeasItemsBar(); st(item.summaryHtml); };
+        chip.onclick = async (e) => {
+          e.stopPropagation();
+          selectedItemId = item.id;
+          renderMeasItemsBar();
+          if (item.loc) await navigateToSavedLocation(item.loc);
+          st(item.summaryHtml);
+        };
         measItemsBar.appendChild(chip);
       });
     }
 
     function upsertMeasItem(obj) {
       const idx = measItems.findIndex(m => m.id === obj.id);
-      if (idx >= 0) measItems[idx] = obj; else measItems.push(obj);
+      if (idx >= 0) measItems[idx] = { ...measItems[idx], ...obj };
+      else measItems.push(obj);
       selectedItemId = obj.id;
       renderMeasItemsBar();
     }
@@ -1098,14 +1273,27 @@
     };
 
     const focusableTags = [
+      { tag: 'edv4', label: 'EDV 4C' }, { tag: 'esv4', label: 'ESV 4C' },
+      { tag: 'edv2', label: 'EDV 2C' }, { tag: 'esv2', label: 'ESV 2C' },
+      { tag: 'atrial', label: 'Atrial' }, { tag: 'line', label: 'Line' },
+      { tag: 'pht', label: 'PHT' }, { tag: 'vti', label: 'VTI' }, { tag: 'vmax', label: 'Vmax' },
       { tag: 'strain4c_ed', label: 'A4C ED' }, { tag: 'strain4c_es', label: 'A4C ES' },
       { tag: 'strain2c_ed', label: 'A2C ED' }, { tag: 'strain2c_es', label: 'A2C ES' },
-      { tag: 'strain3c_ed', label: 'A3C ED' }, { tag: 'strain3c_es', label: 'A3C ES' },
-      { tag: 'line', label: 'Line' }, { tag: 'atrial', label: 'Atrial' },
-      { tag: 'pht', label: 'PHT' }, { tag: 'vti', label: 'VTI' }, { tag: 'vmax', label: 'Vmax' },
-      { tag: 'edv4', label: 'EDV 4C' }, { tag: 'esv4', label: 'ESV 4C' },
-      { tag: 'edv2', label: 'EDV 2C' }, { tag: 'esv2', label: 'ESV 2C' }
+      { tag: 'strain3c_ed', label: 'A3C ED' }, { tag: 'strain3c_es', label: 'A3C ES' }
     ];
+
+    async function jumpToTagLocation(tag) {
+      const targetShape = drawnShapes.find(s => s.tag === tag && s.loc) || drawnShapes.find(s => s.tag === tag && s.frameIndex != null);
+      if (!targetShape) return;
+      if (targetShape.loc) {
+        await navigateToSavedLocation(targetShape.loc);
+      } else if (targetShape.frameIndex != null) {
+        const ctxObj = getActiveCornerstoneContext();
+        if (ctxObj && typeof ctxObj.setImageIdIndex === 'function') {
+          ctxObj.setImageIdIndex(targetShape.frameIndex);
+        }
+      }
+    }
 
     function renderFocusSelector() {
       adjustFocusChips.innerHTML = '';
@@ -1114,18 +1302,17 @@
       list.forEach(({ tag, label }) => {
         const btn = document.createElement('button');
         const sel = activeFocusTag === tag;
-        btn.textContent = label;
+        const matchShape = drawnShapes.find(s => s.tag === tag);
+        const fBadge = matchShape?.loc?.frameIndex != null ? ` F${matchShape.loc.frameIndex + 1}` : '';
+        btn.textContent = label + fBadge;
         btn.className = 'em-btn' + (sel ? ' active' : '');
-        btn.onclick = (e) => {
+        btn.onclick = async (e) => {
           e.stopPropagation();
           activeFocusTag = tag;
-          const stShape = drawnShapes.find(s => s.tag === tag && s.frameIndex != null);
-          if (stShape) {
-            const ctxObj = getActiveCornerstoneContext();
-            if (ctxObj && typeof ctxObj.vp.setImageIdIndex === 'function') ctxObj.vp.setImageIdIndex(stShape.frameIndex);
-          }
-          applyFocusVisibility(); renderFocusSelector();
-          st(`Adjusting <strong>${label}</strong> — drag handles for instant live GLS update.`);
+          await jumpToTagLocation(tag);
+          applyFocusVisibility();
+          renderFocusSelector();
+          st(`Jumped to <strong>${label}${fBadge}</strong> — drag any dot to fine-tune.`);
         };
         adjustFocusChips.appendChild(btn);
       });
@@ -1138,7 +1325,7 @@
     }
 
     // =========================================================================
-    // 3. 3-CLICK ANATOMICAL LV TEMPLATE, 3-LAYER 2D TRANSMURAL MESH & FULL R-R
+    // 4. 3-CLICK ANATOMICAL LV TEMPLATE, 3-LAYER 2D TRANSMURAL MESH & FULL R-R
     // =========================================================================
 
     function catmullRomSpline(points, subdivisions = 14) {
@@ -1215,31 +1402,23 @@
       return bestPt;
     }
 
-    // TomTec 3-Click Anatomical LV Bullet/Parabolic Arch Generator:
-    // Click 1 = Left Annulus, Click 2 = Right Annulus, Click 3 = LV Apex
     function generateThreeClickLvArch(pAnn1, pAnn2, pApex) {
       const midBase = { x: (pAnn1.x + pAnn2.x) / 2, y: (pAnn1.y + pAnn2.y) / 2 };
-      const axX = pApex.x - midBase.x, axY = pApex.y - midBase.y; // Base -> Apex vector
+      const axX = pApex.x - midBase.x, axY = pApex.y - midBase.y;
       const rad1X = pAnn1.x - midBase.x, rad1Y = pAnn1.y - midBase.y;
       const rad2X = pAnn2.x - midBase.x, rad2Y = pAnn2.y - midBase.y;
 
       const wall1 = [];
       const wall2 = [];
       for (let i = 0; i <= 18; i++) {
-        const t = i / 18; // 0 at annulus -> 1 at apex
+        const t = i / 18;
         const longFrac = Math.sin((Math.PI / 2) * t);
         const radFrac = Math.pow(Math.cos((Math.PI / 2) * t), 0.62);
-        wall1.push({
-          x: midBase.x + axX * longFrac + rad1X * radFrac,
-          y: midBase.y + axY * longFrac + rad1Y * radFrac
-        });
-        const u = 1 - t; // 0 at apex -> 1 at right annulus
+        wall1.push({ x: midBase.x + axX * longFrac + rad1X * radFrac, y: midBase.y + axY * longFrac + rad1Y * radFrac });
+        const u = 1 - t;
         const longFrac2 = Math.sin((Math.PI / 2) * u);
         const radFrac2 = Math.pow(Math.cos((Math.PI / 2) * u), 0.62);
-        wall2.push({
-          x: midBase.x + axX * longFrac2 + rad2X * radFrac2,
-          y: midBase.y + axY * longFrac2 + rad2Y * radFrac2
-        });
+        wall2.push({ x: midBase.x + axX * longFrac2 + rad2X * radFrac2, y: midBase.y + axY * longFrac2 + rad2Y * radFrac2 });
       }
       return [...resamplePolylineUniform(wall1, 19), ...resamplePolylineUniform(wall2, 19).slice(1)];
     }
@@ -1247,10 +1426,7 @@
     function buildAnatomicalEndoCurve(rawClicks) {
       if (!rawClicks || rawClicks.length < 2) return rawClicks ? rawClicks.map(p => ({ ...p })) : [];
       if (rawClicks.length === 2) return resamplePolylineUniform(catmullRomSpline(rawClicks, 12), 37);
-      // TomTec 3-Click Landmark Mode: 1. Left Annulus, 2. Right Annulus, 3. Apex
-      if (rawClicks.length === 3) {
-        return generateThreeClickLvArch(rawClicks[0], rawClicks[1], rawClicks[2]);
-      }
+      if (rawClicks.length === 3) return generateThreeClickLvArch(rawClicks[0], rawClicks[1], rawClicks[2]);
 
       const dense = catmullRomSpline(rawClicks, 14);
       const cum = [0];
@@ -1482,7 +1658,6 @@
       return regularizeNormalsOnly(solved, 2);
     }
 
-    // 3-Layer 2D Transmural Myocardial Mesh Tracker (Subendocardial + Mid-Myocardial + Subepicardial)
     function trackMaterialFrameImg(grayPrev, grayNext, cols, rows, curveImg, prevVelImg, priorStepImg, anchorTargets, pxPerMm) {
       const normals = getOutwardNormals(curveImg);
       const offsetSubEndo = Math.max(1.5, 1.0 * pxPerMm);
@@ -1513,7 +1688,6 @@
         const m2 = sampleLayer(offsetMidMyo);
         const m3 = sampleLayer(offsetSubEpi);
 
-        // Weight mid-myocardium highest (1.3x) to anchor muscular inertia, balanced by subendo (1.0x) and subepi (0.85x)
         const w1 = m1.conf * 1.0, w2 = m2.conf * 1.3, w3 = m3.conf * 0.85;
         const wSum = w1 + w2 + w3;
         let matchDx = predDx, matchDy = predDy, combinedConf = 0.05;
@@ -1563,18 +1737,18 @@
     function syncStrainViewToSimpsonEF(viewKey) {
       if (viewKey !== '4c' && viewKey !== '2c') return;
       const v = strainStore[viewKey];
-      const syncPhase = (ptsArr, scaleVal, tag, col, fill) => {
+      const syncPhase = (ptsArr, scaleVal, locVal, tag, col, fill) => {
         if (!ptsArr || ptsArr.length < 5) return;
         const p0 = ptsArr[0], pL = ptsArr[ptsArr.length - 1];
         const midBase = { x: (p0.x + pL.x) / 2, y: (p0.y + pL.y) / 2 };
         const apexPt = ptsArr[18] || ptsArr[Math.floor(ptsArr.length / 2)];
         drawnShapes = drawnShapes.filter(s => s.tag !== tag);
-        drawnShapes.push({ type: 'simpson', subType: 'area', tag, itemId: `vol_${tag}`, cmPerPixel: scaleVal, visible: false, pts: ptsArr.map(p => ({ ...p })), color: col, fillColor: fill });
-        drawnShapes.push({ type: 'line', subType: 'length', tag, itemId: `vol_${tag}`, cmPerPixel: scaleVal, visible: false, pts: [midBase, { ...apexPt }], color: '#ff9f0a' });
-        tryComputeVolume(tag);
+        drawnShapes.push({ type: 'simpson', subType: 'area', tag, itemId: `vol_${tag}`, loc: locVal, cmPerPixel: scaleVal, visible: false, pts: ptsArr.map(p => ({ ...p })), color: col, fillColor: fill });
+        drawnShapes.push({ type: 'line', subType: 'length', tag, itemId: `vol_${tag}`, loc: locVal, cmPerPixel: scaleVal, visible: false, pts: [midBase, { ...apexPt }], color: '#ff9f0a' });
+        tryComputeVolume(tag, false);
       };
-      syncPhase(v.edPtsScreen, v.edScaleCmPerPx || v.esScaleCmPerPx || getActiveDistScale(), viewKey === '4c' ? 'edv4' : 'edv2', '#64d2ff', 'rgba(100,210,255,0.18)');
-      syncPhase(v.esPtsScreen, v.esScaleCmPerPx || v.edScaleCmPerPx || getActiveDistScale(), viewKey === '4c' ? 'esv4' : 'esv2', '#30d158', 'rgba(48,209,88,0.18)');
+      syncPhase(v.edPtsScreen, v.edScaleCmPerPx || v.esScaleCmPerPx || getActiveDistScale(), v.edLoc, viewKey === '4c' ? 'edv4' : 'edv2', '#64d2ff', 'rgba(100,210,255,0.18)');
+      syncPhase(v.esPtsScreen, v.esScaleCmPerPx || v.edScaleCmPerPx || getActiveDistScale(), v.esLoc, viewKey === '4c' ? 'esv4' : 'esv2', '#30d158', 'rgba(48,209,88,0.18)');
     }
 
     function clearStrainView(viewKey) {
@@ -1591,7 +1765,6 @@
       redrawCanvas(); st(`Cleared ${v.title} strain.`);
     }
 
-    // Live Instant Recalculation when dragging ED or ES handles in Move Dots mode
     function liveRecomputeStrainFromCurves(viewKey) {
       const v = strainStore[viewKey];
       if (!v || !v.edPtsScreen || !v.esPtsScreen || !v.trackedFramesScreen || v.trackedFramesScreen.length < 2) return;
@@ -1657,7 +1830,7 @@
       const globalSummary = computeGlobalStrainSummary();
       const html = `<strong style="color:#ff375f;">${v.title} GLS: ${esGls.toFixed(1)}%</strong> (Live)<br>${segSummaryHtml}${globalSummary.htmlLine}`;
       upsertMeasItem({
-        id: `strain_${viewKey}`, kind: 'strain', tag: viewKey,
+        id: `strain_${viewKey}`, kind: 'strain', tag: viewKey, loc: v.edLoc,
         label: `${v.title} ${esGls.toFixed(1)}%`, color: '#ff375f',
         summaryHtml: html, plainText: `${v.title} GLS: ${esGls.toFixed(1)}%`
       });
@@ -1674,8 +1847,8 @@
 
       const ctxObj = getActiveCornerstoneContext();
       if (!ctxObj) { st("Active PACS cine viewport not found."); return; }
-      const { cs, vp, cols, rows, imgPxPerCssPxY, imgToScreen, screenToImg } = ctxObj;
-      const imgIds = typeof vp.getImageIds === 'function' ? vp.getImageIds() : [];
+      const { cs, cols, rows, imgPxPerCssPxY, imgToScreen, screenToImg } = ctxObj;
+      const imgIds = typeof ctxObj.getImageIds === 'function' ? ctxObj.getImageIds() : [];
       if (imgIds.length < 2) { st("Multi-frame cine clip required for tracking."); return; }
 
       let scale = v.edScaleCmPerPx || v.esScaleCmPerPx || getActiveDistScale();
@@ -1722,7 +1895,6 @@
         return startC.map((ep, k) => ({ x: ep.x + (endC[k].x - ep.x) * ease, y: ep.y + (endC[k].y - ep.y) * ease }));
       }
 
-      // Forward systolic pass (ED -> ES)
       const fwd = [edCurveImg.map(p => ({ ...p }))];
       let curVelFwd = edCurveImg.map((ep, k) => ({ dx: (esCurveImg[k].x - ep.x) / Math.max(1, Nsys - 1), dy: (esCurveImg[k].y - ep.y) / Math.max(1, Nsys - 1) }));
       for (let i = 0; i < Nsys - 1; i++) {
@@ -1740,7 +1912,6 @@
         return { x: 0.70 * proj.x + 0.30 * esCurveImg[k].x, y: 0.70 * proj.y + 0.30 * esCurveImg[k].y };
       });
 
-      // Backward systolic pass (ES -> ED)
       const bwd = new Array(Nsys);
       bwd[Nsys - 1] = softEs;
       let curVelBwd = softEs.map((sp, k) => ({ dx: (edCurveImg[k].x - sp.x) / Math.max(1, Nsys - 1), dy: (edCurveImg[k].y - sp.y) / Math.max(1, Nsys - 1) }));
@@ -1758,7 +1929,6 @@
         sysTrackedImg.push(fwd[i].map((fp, k) => ({ x: (1 - alpha) * fp.x + alpha * bwd[i][k].x, y: (1 - alpha) * fp.y + alpha * bwd[i][k].y })));
       }
 
-      // Full R-R Diastolic Extension (ES -> next ED) with Probe-Drift Gate
       let fullFrames = [...sysFrames];
       let fullTrackedImg = [...sysTrackedImg];
       const esIdxInLoop = Nsys - 1;
@@ -1775,7 +1945,6 @@
           if (meanDiff < bestErr) { bestErr = meanDiff; bestNextEd = f; }
         }
 
-        // Only extend through diastole when beat stability passes probe-drift check (meanDiff < 18)
         if (bestNextEd !== null && bestNextEd > esF + 3 && bestErr < 18.0) {
           const diaFrames = [];
           for (let f = esF; f <= bestNextEd; f++) diaFrames.push(f);
@@ -1793,7 +1962,6 @@
             diaFwd.push(res.curve); velDiaF = res.vel;
           }
 
-          // Closure check: verify diastolic tracking returns cleanly near ED without drift
           const closureDriftPx = (
             Math.hypot(diaFwd[Ndia - 1][0].x - edCurveImg[0].x, diaFwd[Ndia - 1][0].y - edCurveImg[0].y) +
             Math.hypot(diaFwd[Ndia - 1][36].x - edCurveImg[36].x, diaFwd[Ndia - 1][36].y - edCurveImg[36].y)
@@ -1815,7 +1983,7 @@
       const Ntotal = fullTrackedImg.length;
       for (let pass = 0; pass < 2; pass++) {
         for (let i = 1; i < Ntotal - 1; i++) {
-          if (i === esIdxInLoop) continue; // Preserve exact ES peak without temporal blunting
+          if (i === esIdxInLoop) continue;
           fullTrackedImg[i] = fullTrackedImg[i].map((p, k) => ({
             x: 0.25 * fullTrackedImg[i - 1][k].x + 0.5 * p.x + 0.25 * fullTrackedImg[i + 1][k].x,
             y: 0.25 * fullTrackedImg[i - 1][k].y + 0.5 * p.y + 0.25 * fullTrackedImg[i + 1][k].y
@@ -1853,6 +2021,7 @@
       drawnShapes = drawnShapes.filter(s => s.tag !== `strain${viewKey}_tracked`);
       drawnShapes.push({
         type: 'strain_band', subType: 'strain_tracked', tag: `strain${viewKey}_tracked`, itemId: `strain_${viewKey}`,
+        loc: v.edLoc, frameIndex: edF,
         thickMm, cmPerPixel: scale, visible: true, pts: v.trackedFramesScreen[esIdxInLoop].map(p => ({ ...p })),
         segStrains: segEs, progress: 1.0, color: '#30d158', fillColor: 'rgba(220, 38, 38, 0.30)'
       });
@@ -1871,13 +2040,13 @@
 
       const html = `<strong style="color:#ff375f;">${v.title} GLS: ${esGls.toFixed(1)}%</strong> <span style="color:#8e8e93;">(${cycleTag})</span><br>${segSummaryHtml}${globalSummary.htmlLine}${efLine}`;
       upsertMeasItem({
-        id: `strain_${viewKey}`, kind: 'strain', tag: viewKey,
+        id: `strain_${viewKey}`, kind: 'strain', tag: viewKey, loc: v.edLoc,
         label: `${v.title} ${esGls.toFixed(1)}%`, color: '#ff375f',
         summaryHtml: html, plainText: `${v.title} GLS: ${esGls.toFixed(1)}% (${v.segNames.map((nm, i) => `${nm}: ${segEs[i].toFixed(1)}%`).join(', ')})`
       });
       st(html);
 
-      startStrainLoop(viewKey, fullFrames, v.trackedFramesScreen, thickScreenPx, vp, esIdxInLoop);
+      startStrainLoop(viewKey, fullFrames, v.trackedFramesScreen, thickScreenPx, ctxObj, esIdxInLoop);
     }
 
     function computeGlobalStrainSummary() {
@@ -1931,9 +2100,6 @@
       targetCtx.lineTo(last.x, last.y);
     }
 
-    // Pure TomTec-Style Clean Myocardial Contour (Zero "Fence" Crossbars or Beads):
-    // - Smooth continuous green-to-crimson transmural color shading with dynamic systolic wall thickening
-    // - Thin crisp outer epicardial outline + vivid bright-green inner endocardial contour
     function drawTomTecStrainBandOnCtx(targetCtx, innerScreenPts, baseThickPx, progress = 0, segStrains = null, showHandles = false, overrideStroke = null, overrideFill = null) {
       if (!innerScreenPts || innerScreenPts.length < 2) return;
       const normals = getOutwardNormals(innerScreenPts);
@@ -1970,14 +2136,12 @@
         targetCtx.fill();
       }
 
-      // Subtle outer epicardial outline
       targetCtx.beginPath();
       traceSmoothBezierPath(targetCtx, outerScreenPts, false, true);
       targetCtx.strokeStyle = overrideStroke || 'rgba(255, 69, 58, 0.72)';
       targetCtx.lineWidth = 1.25;
       targetCtx.stroke();
 
-      // Crisp inner bright-green endocardial line (TomTec Endo contour)
       targetCtx.beginPath();
       traceSmoothBezierPath(targetCtx, innerScreenPts, false, true);
       targetCtx.strokeStyle = overrideStroke || '#30d158';
@@ -2202,8 +2366,16 @@
     document.getElementById('btnOpenBullseye').onclick = (e) => { e.stopPropagation(); showStrainBullseyeModal(); };
 
     ['4c', '2c', '3c'].forEach(vk => {
-      document.getElementById(`lblStrain${vk}`).onclick = (e) => {
+      document.getElementById(`lblStrain${vk}`).onclick = async (e) => {
         e.stopPropagation();
+        // If actively tracing this view, clicking the parameter name finishes & closes the trace
+        if ((mode === `strain_${vk}_ed` || mode === `strain_${vk}_es`) && pts.length > 2) {
+          await finishActiveTrace();
+          return;
+        }
+        if (mode !== 'off') {
+          disableMeasurements();
+        }
         const v = strainStore[vk];
         if (v.glsPeak !== null) {
           st(`<strong style="color:#ff375f;">${v.title} GLS: ${v.glsPeak.toFixed(1)}%</strong><br>` + v.segNames.map((nm, i) => `• ${nm}: <strong>${v.segPeakStrains[i].toFixed(1)}%</strong>`).join('<br>'));
@@ -2215,7 +2387,7 @@
         e.stopPropagation(); clickOsimisPause(); stopStrainLoop();
         mode = `strain_${vk}_ed`;
         drawnShapes.forEach(s => { if (s.tag === `strain${vk}_es`) s.visible = false; });
-        setActiveButton(`btnStrain${vk}Ed`, `${strainStore[vk].title} ED: Click 1. Left Annulus → 2. Right Annulus → 3. Apex (auto-completes on 3rd click, or trace more & double-click).`);
+        setActiveButton(`btnStrain${vk}Ed`, `${strainStore[vk].title} ED: Click 1. Left Annulus → 2. Right Annulus → 3. Apex.`);
       };
       document.getElementById(`btnStrain${vk}Es`).onclick = (e) => {
         e.stopPropagation(); clickOsimisPause(); stopStrainLoop();
@@ -2228,7 +2400,7 @@
     });
 
     // =========================================================================
-    // 4. VOLUMES, DOPPLER & REPORT ENGINE
+    // 5. VOLUMES, DOPPLER & REPORT ENGINE
     // =========================================================================
     function computePolygonAreaPx(points) {
       if (!points || points.length < 3) return 0;
@@ -2375,13 +2547,14 @@
       else el.textContent = info[1];
     }
 
-    function tryComputeVolume(tag) {
+    function tryComputeVolume(tag, autoFinishWhenComplete = true) {
       const e = volStore[tag]; if (!e) return;
       const aShape = drawnShapes.find(s => s.tag === tag && s.subType === 'area');
       const lShape = drawnShapes.find(s => s.tag === tag && s.subType === 'length');
       e.hasAreaShape = Boolean(aShape); e.hasLenShape = Boolean(lShape); e.area = null; e.length = null;
       const sc = (lShape && lShape.cmPerPixel) || (aShape && aShape.cmPerPixel) || getActiveDistScale();
       e.color = (lShape && lShape.color) || (aShape && aShape.color) || e.color || '#64d2ff';
+      const savedLoc = (lShape && lShape.loc) || (aShape && aShape.loc) || null;
 
       if (aShape && sc) e.area = computePolygonAreaPx(aShape.pts) * sc * sc;
       if (lShape && sc) e.length = Math.hypot(lShape.pts[1].x - lShape.pts[0].x, lShape.pts[1].y - lShape.pts[0].y) * sc;
@@ -2400,8 +2573,18 @@
             if ((tag === 'edv2' || tag === 'esv2') && m.ef2Disk !== null) html += `<br>${formatSimpsonCopyBlock(volStore.edv2.volDisk, volStore.esv2.volDisk, m.ef2Disk, '2C')}`;
             if (m.efBiDisk !== null) html += `<br>${formatSimpsonCopyBlock(m.edvBiDisk, m.esvBiDisk, m.efBiDisk, 'Biplane')}`;
           }
-          upsertMeasItem({ id: `vol_${tag}`, kind: 'volume', tag, label: `${shortMap[tag]} ${e.volDisk.toFixed(0)}mL`, color: e.color, summaryHtml: html, plainText: `${tag.toUpperCase()}: 20-Disk ${e.volDisk.toFixed(1)} mL | A-L ${e.volAreaLen.toFixed(1)} mL` });
-          st(html);
+          upsertMeasItem({
+            id: `vol_${tag}`, kind: 'volume', tag, loc: savedLoc,
+            label: `${shortMap[tag]} ${e.volDisk.toFixed(0)}mL`, color: e.color,
+            summaryHtml: html, plainText: `${tag.toUpperCase()}: 20-Disk ${e.volDisk.toFixed(1)} mL | A-L ${e.volAreaLen.toFixed(1)} mL`
+          });
+
+          // Automatically finish & return to Pan/Scroll once both Area and Length are completed
+          if (autoFinishWhenComplete && mode !== 'adjust' && mode !== 'off') {
+            disableMeasurements(html + `<br><span style="color:#30d158;">✓ Saved & switched to Pan / Scroll.</span>`);
+          } else {
+            st(html);
+          }
           return;
         }
       }
@@ -2483,10 +2666,10 @@
     };
 
     // =========================================================================
-    // 5. TOOL STATE & INTERACTION HANDLERS
+    // 6. TOOL STATE & INTERACTION HANDLERS
     // =========================================================================
     const toolButtons = hudPanel.querySelectorAll('.tool-btn');
-    function setActiveButton(activeId, text) {
+    async function setActiveButton(activeId, text) {
       toolButtons.forEach(b => b.classList.remove('active', 'active-pan', 'active-move'));
       const activeBtn = hudPanel.querySelector('#' + activeId);
       if (activeBtn) {
@@ -2505,14 +2688,11 @@
         canvas.style.pointerEvents = 'auto'; canvas.style.cursor = 'grab';
         if (!activeFocusTag || !drawnShapes.some(s => s.tag === activeFocusTag)) {
           const first = focusableTags.find(f => drawnShapes.some(s => s.tag === f.tag));
-          activeFocusTag = first ? first.tag : 'strain4c_ed';
+          activeFocusTag = first ? first.tag : 'edv4';
         }
-        const stShape = drawnShapes.find(s => s.tag === activeFocusTag && s.frameIndex != null);
-        if (stShape) {
-          const ctxObj = getActiveCornerstoneContext();
-          if (ctxObj && typeof ctxObj.vp.setImageIdIndex === 'function') ctxObj.vp.setImageIdIndex(stShape.frameIndex);
-        }
-        renderFocusSelector(); applyFocusVisibility();
+        await jumpToTagLocation(activeFocusTag);
+        renderFocusSelector();
+        applyFocusVisibility();
       } else {
         canvas.style.pointerEvents = 'auto'; canvas.style.cursor = 'crosshair';
         const tagMap = {
@@ -2546,13 +2726,27 @@
       renderMeasItemsBar(); redrawCanvas(); st(`Cleared ${tag.toUpperCase()}.`);
     }
 
+    // Clicking Parameter Name closes/finishes active trace or saves & exits to Pan/Scroll
     ['edv4', 'esv4', 'edv2', 'esv2', 'atrial'].forEach(t => {
       const cap = t.charAt(0).toUpperCase() + t.slice(1);
-      document.getElementById(`lbl${cap}`).onclick = (e) => { e.stopPropagation(); showParameterInfo(t); };
+      document.getElementById(`lbl${cap}`).onclick = async (e) => {
+        e.stopPropagation();
+        if (mode === `${t}_area` && pts.length > 2) {
+          await finishActiveTrace();
+          if (mode !== 'off') disableMeasurements(`✓ Finished & saved ${t.toUpperCase()}.`);
+          return;
+        }
+        if (mode === `${t}_area` || mode === `${t}_length`) {
+          disableMeasurements(`✓ Closed ${t.toUpperCase()} & switched to Pan / Scroll.`);
+          showParameterInfo(t);
+          return;
+        }
+        showParameterInfo(t);
+      };
       document.getElementById(`btnClear${cap}`).onclick = (e) => { e.stopPropagation(); clearParameter(t); };
       document.getElementById(`btn${cap}Area`).onclick = async (e) => {
         e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
-        mode = `${t}_area`; setActiveButton(`btn${cap}Area`, `${t.toUpperCase()} Area: Click border, then double-click or tap Finish.`);
+        mode = `${t}_area`; setActiveButton(`btn${cap}Area`, `${t.toUpperCase()} Area: Click border, then click "${t.toUpperCase()}", double-click, or scroll wheel to finish.`);
       };
       document.getElementById(`btn${cap}Len`).onclick = async (e) => {
         e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
@@ -2569,14 +2763,40 @@
     document.getElementById('btnClearTcalib').onclick = (e) => { e.stopPropagation(); calibs.time = []; activeCalibIds.time = null; drawnShapes = drawnShapes.filter(s => s.subType !== 'time_calib'); renderCalibChips(); redrawCanvas(); st("Time overrides cleared."); };
 
     document.getElementById('btnOff').onclick = (e) => { e.stopPropagation(); disableMeasurements(); };
-    document.getElementById('btnAdjustDots').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'adjust'; setActiveButton('btnAdjustDots', "Move Mode: Drag handles to sculpt curve and update GLS live."); };
+    document.getElementById('btnAdjustDots').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'adjust'; setActiveButton('btnAdjustDots', "Move Mode: Select a parameter to jump to its exact image & frame."); };
     document.getElementById('btnCalib').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'calibration'; setActiveButton('btnCalib', "Distance Override: Click 2 ends of scale bar (default 3.0 cm)."); };
     document.getElementById('btnVtiCalib').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'vti_calibration'; setActiveButton('btnVtiCalib', "Velocity Override: Click Baseline, then velocity tick."); };
     document.getElementById('btnTimeCalib').onclick = (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); mode = 'time_calibration'; setActiveButton('btnTimeCalib', "Time Override: Click 2 points across known time span."); };
-    document.getElementById('btnLine').onclick = async (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false); mode = 'line'; setActiveButton('btnLine', "Line Distance: Click 2 points."); };
-    document.getElementById('btnVmax').onclick = async (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false); mode = 'vmax'; setActiveButton('btnVmax', "Vmax: Click Baseline → Peak."); };
-    document.getElementById('btnPht').onclick = async (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false); drawnShapes = drawnShapes.filter(s => s.tag !== 'pht'); measItems = measItems.filter(m => m.kind !== 'pht'); phtData = null; mode = 'pht_peak'; renderMeasItemsBar(); setActiveButton('btnPht', "PHT 1/2: Click Vmax peak → X-axis baseline."); };
-    document.getElementById('btnVti').onclick = async (e) => { e.stopPropagation(); clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false); mode = 'vti'; setActiveButton('btnVti', "Doppler VTI: Trace envelope, then double-click or tap Finish."); };
+
+    document.getElementById('btnLine').onclick = async (e) => {
+      e.stopPropagation();
+      if (mode === 'line') { disableMeasurements("✓ Closed Line Distance & switched to Pan / Scroll."); return; }
+      clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
+      mode = 'line'; setActiveButton('btnLine', "Line Distance: Click 2 points (or click Line Distance again / scroll to finish).");
+    };
+    document.getElementById('btnVmax').onclick = async (e) => {
+      e.stopPropagation();
+      if (mode === 'vmax') { disableMeasurements("✓ Closed Vmax & switched to Pan / Scroll."); return; }
+      clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
+      mode = 'vmax'; setActiveButton('btnVmax', "Vmax: Click Baseline → Peak.");
+    };
+    document.getElementById('btnPht').onclick = async (e) => {
+      e.stopPropagation();
+      if (mode === 'pht' || mode === 'pht_peak' || mode === 'pht_slope') { disableMeasurements("✓ Closed PHT & switched to Pan / Scroll."); return; }
+      clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
+      drawnShapes = drawnShapes.filter(s => s.tag !== 'pht'); measItems = measItems.filter(m => m.kind !== 'pht'); phtData = null;
+      mode = 'pht_peak'; renderMeasItemsBar(); setActiveButton('btnPht', "PHT 1/2: Click Vmax peak → X-axis baseline.");
+    };
+    document.getElementById('btnVti').onclick = async (e) => {
+      e.stopPropagation();
+      if (mode === 'vti') {
+        if (pts.length > 2) await finishActiveTrace();
+        disableMeasurements("✓ Finished VTI & switched to Pan / Scroll.");
+        return;
+      }
+      clickOsimisPause(); stopStrainLoop(); await syncLiveCalibrationForCurrentFrame(false);
+      mode = 'vti'; setActiveButton('btnVti', "Doppler VTI: Trace envelope, then click Doppler VTI Trace, double-click, or scroll to finish.");
+    };
 
     function resetMeasurementsOnly() {
       stopStrainLoop();
@@ -2604,7 +2824,7 @@
       if (drawnShapes.length > 0) {
         const rem = drawnShapes.pop();
         if (rem?.itemId) { measItems = measItems.filter(m => m.id !== rem.itemId); if (selectedItemId === rem.itemId) selectedItemId = measItems.length ? measItems[measItems.length - 1].id : null; }
-        if (rem && volStore[rem.tag]) { volHistory = volHistory.filter(i => i.tag !== rem.tag); measItems = measItems.filter(m => m.tag !== rem.tag); tryComputeVolume(rem.tag); }
+        if (rem && volStore[rem.tag]) { volHistory = volHistory.filter(i => i.tag !== rem.tag); measItems = measItems.filter(m => m.tag !== rem.tag); tryComputeVolume(rem.tag, false); }
         if (rem?.tag === 'pht') { drawnShapes = drawnShapes.filter(s => s.tag !== 'pht'); measItems = measItems.filter(m => m.kind !== 'pht'); phtData = null; }
         if (mode === 'adjust') renderFocusSelector();
         renderMeasItemsBar(); redrawCanvas(); st("Removed last measurement.");
@@ -2689,43 +2909,45 @@
         }
         return;
       }
-      if (shape.subType === 'area' || shape.subType === 'length') tryComputeVolume(shape.tag);
+      if (shape.subType === 'area' || shape.subType === 'length') tryComputeVolume(shape.tag, false);
       else if (shape.subType === 'line') {
         const px = Math.hypot(shape.pts[1].x - shape.pts[0].x, shape.pts[1].y - shape.pts[0].y);
         const txt = shape.cmPerPixel ? `${(px * shape.cmPerPixel).toFixed(2)} cm` : `${px.toFixed(0)} px`;
         const html = `<strong style="color:${shape.color};">${shape.label || 'Line'}: ${txt}</strong>`;
-        upsertMeasItem({ id: shape.itemId, kind: 'line', tag: 'line', label: `${shape.label} ${txt}`, color: shape.color, summaryHtml: html, plainText: `${shape.label}: ${txt}` });
+        upsertMeasItem({ id: shape.itemId, kind: 'line', tag: 'line', loc: shape.loc, label: `${shape.label} ${txt}`, color: shape.color, summaryHtml: html, plainText: `${shape.label}: ${txt}` });
         st(html);
       } else if (shape.subType === 'vmax') {
         const vmax = Math.abs(shape.pts[0].y - shape.pts[1].y) * (shape.velocityPerPixelY ?? 1.0), maxPg = 4 * Math.pow(vmax / 100, 2);
         vmaxData = { vmax, maxPg };
         const html = `Vmax: <strong>${vmax.toFixed(0)} cm/s</strong> | Max PG: <strong>${maxPg.toFixed(0)} mmHg</strong>`;
-        upsertMeasItem({ id: shape.itemId || 'vmax_main', kind: 'vmax', tag: 'vmax', label: `Vmax ${vmax.toFixed(0)}`, color: shape.color, summaryHtml: html, plainText: `Vmax ${vmax.toFixed(0)} cm/s | Max PG ${maxPg.toFixed(0)} mmHg` });
+        upsertMeasItem({ id: shape.itemId || 'vmax_main', kind: 'vmax', tag: 'vmax', loc: shape.loc, label: `Vmax ${vmax.toFixed(0)}`, color: shape.color, summaryHtml: html, plainText: `Vmax ${vmax.toFixed(0)} cm/s | Max PG ${maxPg.toFixed(0)} mmHg` });
         st(html);
       } else if (shape.subType === 'pht_peak' || shape.subType === 'pht_slope') {
         const pk = drawnShapes.find(s => s.tag === 'pht' && s.subType === 'pht_peak'), sl = drawnShapes.find(s => s.tag === 'pht' && s.subType === 'pht_slope');
         if (pk && sl) {
           const m = computeTwoLinePht(pk.pts, sl.pts, sl.velocityPerPixelY, sl.timePerPixelX); phtData = m;
           const html = formatPhtReadout(m);
-          upsertMeasItem({ id: 'pht_main', kind: 'pht', tag: 'pht', label: `PHT ${m.phtMs.toFixed(0)}ms`, color: shape.color, summaryHtml: html, plainText: `PHT ${m.phtMs.toFixed(0)} ms | MVA ${m.mva} cm2` });
+          upsertMeasItem({ id: 'pht_main', kind: 'pht', tag: 'pht', loc: shape.loc, label: `PHT ${m.phtMs.toFixed(0)}ms`, color: shape.color, summaryHtml: html, plainText: `PHT ${m.phtMs.toFixed(0)} ms | MVA ${m.mva} cm2` });
           st(html);
         }
       } else if (shape.subType === 'vti') {
         const h = computeVtiHemodynamics(shape.pts, shape.velocityPerPixelY, shape.timePerPixelX, shape.baselineY); vtiData = h;
         document.getElementById('btnVti').innerText = `VTI: ${h.vtiCm.toFixed(1)} cm`;
         const html = `VTI: <strong>${h.vtiCm.toFixed(1)} cm</strong> | Vmax ${h.vMax.toFixed(0)} cm/s<br>Peak/Mean PG: ${h.peakPg.toFixed(0)} / ${h.meanPg.toFixed(0)} mmHg`;
-        upsertMeasItem({ id: shape.itemId || 'vti_main', kind: 'vti', tag: 'vti', label: `VTI ${h.vtiCm.toFixed(1)}cm`, color: shape.color, summaryHtml: html, plainText: `VTI ${h.vtiCm.toFixed(1)} cm | Peak PG ${h.peakPg.toFixed(0)} mmHg` });
+        upsertMeasItem({ id: shape.itemId || 'vti_main', kind: 'vti', tag: 'vti', loc: shape.loc, label: `VTI ${h.vtiCm.toFixed(1)}cm`, color: shape.color, summaryHtml: html, plainText: `VTI ${h.vtiCm.toFixed(1)} cm | Peak PG ${h.peakPg.toFixed(0)} mmHg` });
         st(html);
       }
     }
 
     async function finishActiveTrace() {
       await syncLiveCalibrationForCurrentFrame(false);
+      const ctxObj = getActiveCornerstoneContext();
+      const loc = extractSeriesIdentity(ctxObj);
+      const frameIndex = loc.frameIndex;
+
       if (isOpenStrainMode(mode) && pts.length > 2) {
         const [, vk, phase] = mode.match(/^strain_(4c|2c|3c)_(ed|es)$/);
         const v = strainStore[vk];
-        const ctxObj = getActiveCornerstoneContext();
-        const frameIndex = ctxObj && typeof ctxObj.vp.getCurrentImageIdIndex === 'function' ? ctxObj.vp.getCurrentImageIdIndex() : 0;
         const scale = getActiveDistScale(), thickMm = parseFloat(strainThickSelect.value) || 3.0;
         v.thickMm = thickMm;
 
@@ -2733,14 +2955,14 @@
         const shapeTag = `strain${vk}_${phase}`;
         drawnShapes = drawnShapes.filter(s => s.tag !== shapeTag);
         drawnShapes.push({
-          type: 'strain_band', subType: `strain_${phase}`, tag: shapeTag, viewKey: vk, phase, frameIndex,
+          type: 'strain_band', subType: `strain_${phase}`, tag: shapeTag, viewKey: vk, phase, frameIndex, loc,
           thickMm, cmPerPixel: scale, visible: true, pts: smoothCurve,
           color: phase === 'ed' ? '#64d2ff' : '#30d158',
           fillColor: phase === 'ed' ? 'rgba(100,210,255,0.20)' : 'rgba(48,209,88,0.20)'
         });
 
-        if (phase === 'ed') { v.edFrame = frameIndex; v.edPtsScreen = smoothCurve; v.edScaleCmPerPx = scale; }
-        else { v.esFrame = frameIndex; v.esPtsScreen = smoothCurve; v.esScaleCmPerPx = scale; }
+        if (phase === 'ed') { v.edFrame = frameIndex; v.edLoc = loc; v.edPtsScreen = smoothCurve; v.edScaleCmPerPx = scale; }
+        else { v.esFrame = frameIndex; v.esLoc = loc; v.esPtsScreen = smoothCurve; v.esScaleCmPerPx = scale; }
 
         pts = []; updateFinishTraceVisibility(); updateStrainLabels(vk); syncStrainViewToSimpsonEF(vk); redrawCanvas();
 
@@ -2758,13 +2980,13 @@
       if (mode.endsWith('_area') && pts.length > 2) {
         const tag = mode.replace('_area', ''), md = getActiveCalib('dist'), sc = md ? md.valuePerPx : getActiveDistScale(), col = md ? md.color : '#64d2ff';
         drawnShapes = drawnShapes.filter(s => !(s.tag === tag && s.subType === 'area'));
-        drawnShapes.push({ type: tag === 'atrial' ? 'atrial_trace' : 'simpson', subType: 'area', tag, itemId: `vol_${tag}`, cmPerPixel: sc, visible: true, pts: [...pts], color: col, fillColor: 'rgba(100,210,255,0.2)' });
-        pts = []; updateFinishTraceVisibility(); redrawCanvas(); tryComputeVolume(tag);
+        drawnShapes.push({ type: tag === 'atrial' ? 'atrial_trace' : 'simpson', subType: 'area', tag, itemId: `vol_${tag}`, frameIndex, loc, cmPerPixel: sc, visible: true, pts: [...pts], color: col, fillColor: 'rgba(100,210,255,0.2)' });
+        pts = []; updateFinishTraceVisibility(); redrawCanvas(); tryComputeVolume(tag, true);
       } else if (mode === 'vti' && pts.length > 2) {
         const vc = getActiveVelCalib(), tc = getActiveTimeCalib();
         const vScale = vc ? vc.valuePerPx : 1.0, tScale = tc ? tc.valuePerPx : 0.01, bY = vc ? vc.baselineY : null, col = vc ? vc.color : '#bf5af2';
         const itemId = 'vti_' + Date.now();
-        const shape = { type: 'vti_trace', subType: 'vti', tag: 'vti', itemId, velocityPerPixelY: vScale, timePerPixelX: tScale, baselineY: bY, visible: true, pts: [...pts], color: col, fillColor: 'rgba(191,90,242,0.2)' };
+        const shape = { type: 'vti_trace', subType: 'vti', tag: 'vti', itemId, frameIndex, loc, velocityPerPixelY: vScale, timePerPixelX: tScale, baselineY: bY, visible: true, pts: [...pts], color: col, fillColor: 'rgba(191,90,242,0.2)' };
         drawnShapes.push(shape); pts = []; updateFinishTraceVisibility(); redrawCanvas(); recalculateShape(shape);
       }
     }
@@ -2804,7 +3026,8 @@
       if (pts.length === 0) await syncLiveCalibrationForCurrentFrame(false);
       pts.push(coords); updateFinishTraceVisibility(); redrawCanvas();
 
-      // TomTec 3-Click Auto-Completion for Strain (1. Left Annulus -> 2. Right Annulus -> 3. Apex)
+      const curLoc = extractSeriesIdentity(getActiveCornerstoneContext());
+
       if (isOpenStrainMode(mode)) {
         if (pts.length === 1) st("Click 2/3: Right Mitral Annulus");
         else if (pts.length === 2) st("Click 3/3: LV Apex (auto-completes contour)");
@@ -2820,7 +3043,7 @@
         if (val > 0 && px > 0) {
           const col = nextColor(), id = 'dcalib_' + Date.now(), label = `D${calibs.dist.length + 1} (${val.toFixed(1)}cm)`;
           calibs.dist.push({ id, label, valuePerPx: val / px, color: col }); activeCalibIds.dist = id;
-          drawnShapes.push({ type: 'line', subType: 'calibration', tag: 'calib', calibId: id, visible: true, pts: [...pts], color: col });
+          drawnShapes.push({ type: 'line', subType: 'calibration', tag: 'calib', calibId: id, loc: curLoc, visible: true, pts: [...pts], color: col });
           renderCalibChips(); st(`Added override <strong>${label}</strong>.`);
         }
         pts = []; redrawCanvas();
@@ -2829,7 +3052,7 @@
         if (val > 0 && px > 0) {
           const col = nextColor(), id = 'vcalib_' + Date.now(), label = `V${calibs.vel.length + 1} (${val.toFixed(0)}cm/s)`;
           calibs.vel.push({ id, label, valuePerPx: val / px, baselineY: pts[0].y, color: col }); activeCalibIds.vel = id;
-          drawnShapes.push({ type: 'line', subType: 'vti_calib', tag: 'vcalib', calibId: id, visible: true, pts: [...pts], color: col });
+          drawnShapes.push({ type: 'line', subType: 'vti_calib', tag: 'vcalib', calibId: id, loc: curLoc, visible: true, pts: [...pts], color: col });
           renderCalibChips(); st(`Added override <strong>${label}</strong>.`);
         }
         pts = []; redrawCanvas();
@@ -2838,32 +3061,32 @@
         if (val > 0 && px > 0) {
           const col = nextColor(), id = 'tcalib_' + Date.now(), label = `T${calibs.time.length + 1} (${val.toFixed(2)}s)`;
           calibs.time.push({ id, label, valuePerPx: val / px, color: col }); activeCalibIds.time = id;
-          drawnShapes.push({ type: 'line', subType: 'time_calib', tag: 'tcalib', calibId: id, visible: true, pts: [...pts], color: col });
+          drawnShapes.push({ type: 'line', subType: 'time_calib', tag: 'tcalib', calibId: id, loc: curLoc, visible: true, pts: [...pts], color: col });
           renderCalibChips(); st(`Added override <strong>${label}</strong>.`);
         }
         pts = []; redrawCanvas();
       } else if (mode === 'line' && pts.length === 2) {
         const md = getActiveCalib('dist'), sc = md ? md.valuePerPx : getActiveDistScale(), col = md ? md.color : nextColor();
         const cnt = measItems.filter(m => m.kind === 'line').length + 1;
-        const shape = { type: 'line', subType: 'line', tag: 'line', itemId: 'line_' + Date.now(), label: `L${cnt}`, cmPerPixel: sc, visible: true, pts: [...pts], color: col };
+        const shape = { type: 'line', subType: 'line', tag: 'line', itemId: 'line_' + Date.now(), frameIndex: curLoc.frameIndex, loc: curLoc, label: `L${cnt}`, cmPerPixel: sc, visible: true, pts: [...pts], color: col };
         drawnShapes.push(shape); pts = []; redrawCanvas(); recalculateShape(shape);
       } else if (mode === 'vmax' && pts.length === 2) {
         const vc = getActiveVelCalib();
-        const shape = { type: 'line', subType: 'vmax', tag: 'vmax', itemId: 'vmax_' + Date.now(), velocityPerPixelY: vc ? vc.valuePerPx : 1.0, visible: true, pts: [...pts], color: vc ? vc.color : '#bf5af2' };
+        const shape = { type: 'line', subType: 'vmax', tag: 'vmax', itemId: 'vmax_' + Date.now(), frameIndex: curLoc.frameIndex, loc: curLoc, velocityPerPixelY: vc ? vc.valuePerPx : 1.0, visible: true, pts: [...pts], color: vc ? vc.color : '#bf5af2' };
         drawnShapes.push(shape); pts = []; redrawCanvas(); recalculateShape(shape);
       } else if (mode === 'pht_peak' && pts.length === 2) {
         const vc = getActiveVelCalib();
-        drawnShapes.push({ type: 'line', subType: 'pht_peak', tag: 'pht', itemId: 'pht_main', velocityPerPixelY: vc ? vc.valuePerPx : 1.0, visible: true, pts: [...pts], color: vc ? vc.color : '#bf5af2' });
+        drawnShapes.push({ type: 'line', subType: 'pht_peak', tag: 'pht', itemId: 'pht_main', frameIndex: curLoc.frameIndex, loc: curLoc, velocityPerPixelY: vc ? vc.valuePerPx : 1.0, visible: true, pts: [...pts], color: vc ? vc.color : '#bf5af2' });
         pts = []; mode = 'pht_slope'; redrawCanvas(); st("PHT 2/2: Draw slope line (2 clicks).");
       } else if (mode === 'pht_slope' && pts.length === 2) {
         const vc = getActiveVelCalib(), tc = getActiveTimeCalib();
-        const shape = { type: 'line', subType: 'pht_slope', tag: 'pht', itemId: 'pht_main', velocityPerPixelY: vc ? vc.valuePerPx : 1.0, timePerPixelX: tc ? tc.valuePerPx : 0.01, visible: true, pts: [...pts], color: '#64d2ff' };
+        const shape = { type: 'line', subType: 'pht_slope', tag: 'pht', itemId: 'pht_main', frameIndex: curLoc.frameIndex, loc: curLoc, velocityPerPixelY: vc ? vc.valuePerPx : 1.0, timePerPixelX: tc ? tc.valuePerPx : 0.01, visible: true, pts: [...pts], color: '#64d2ff' };
         drawnShapes.push(shape); pts = []; mode = 'pht'; redrawCanvas(); recalculateShape(shape);
       } else if (mode.endsWith('_length') && pts.length === 2) {
         const tag = mode.replace('_length', ''), md = getActiveCalib('dist'), sc = md ? md.valuePerPx : getActiveDistScale();
         drawnShapes = drawnShapes.filter(s => !(s.tag === tag && s.subType === 'length'));
-        drawnShapes.push({ type: 'line', subType: 'length', tag, itemId: `vol_${tag}`, cmPerPixel: sc, visible: true, pts: [...pts], color: md ? md.color : '#ff9f0a' });
-        pts = []; redrawCanvas(); tryComputeVolume(tag);
+        drawnShapes.push({ type: 'line', subType: 'length', tag, itemId: `vol_${tag}`, frameIndex: curLoc.frameIndex, loc: curLoc, cmPerPixel: sc, visible: true, pts: [...pts], color: md ? md.color : '#ff9f0a' });
+        pts = []; redrawCanvas(); tryComputeVolume(tag, true);
       }
     }
 
@@ -2892,5 +3115,18 @@
       if (e.clientX >= pr.left && e.clientX <= pr.right && e.clientY >= pr.top && e.clientY <= pr.bottom) return;
       finishActiveTrace();
     };
+
+    // Mouse-Wheel Auto-Save & Immediate Switch to Pan / Scroll
+    canvas.addEventListener('wheel', async (e) => {
+      if (mode === 'off' || mode === 'adjust') return;
+      const pr = hudPanel.getBoundingClientRect();
+      if (e.clientX >= pr.left && e.clientX <= pr.right && e.clientY >= pr.top && e.clientY <= pr.bottom) return;
+
+      const isTraceMode = mode.endsWith('_area') || mode === 'vti' || isOpenStrainMode(mode);
+      if (isTraceMode && pts.length > 2) {
+        await finishActiveTrace();
+      }
+      disableMeasurements("✓ Saved & switched to Pan / Scroll (scroll frames freely).");
+    }, { passive: true });
   }
 })();
